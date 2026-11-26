@@ -25,12 +25,14 @@ extension Color {
 enum DebugRemote {
     static let menu = Notification.Name("debug.menu")
     static let playPause = Notification.Name("debug.playpause")
+    static let select = Notification.Name("debug.select")
     private static var tokens: [Int32] = []
 
     static func install() {
         guard tokens.isEmpty else { return }
         for (darwin, name) in [("com.murdrd.dggtv.debug.menu", menu),
-                               ("com.murdrd.dggtv.debug.playpause", playPause)] {
+                               ("com.murdrd.dggtv.debug.playpause", playPause),
+                               ("com.murdrd.dggtv.debug.select", select)] {
             var t: Int32 = 0
             notify_register_dispatch(darwin, &t, .main) { _ in
                 NotificationCenter.default.post(name: name, object: nil)
@@ -298,6 +300,9 @@ struct BigscreenView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: DebugRemote.playPause)) { _ in
             showSettings = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: DebugRemote.select)) { _ in
+            if watching, !showSettings { selectPressed() }
         }
         #endif
         .onReceive(rank)  { _ in vm.tick() }
@@ -675,17 +680,12 @@ struct BigscreenView: View {
             vm.retryStream()
         } else if let url = vm.selected?.youTubeAppURL {
             openURL(url) { opened in youTubeFailed = !opened }
+        } else if vm.switching {
+            pokeBar()
         } else {
-            toggleBar()
-        }
-    }
-
-    private func toggleBar() {
-        guard !barNeverHides else { return }
-        if barVisible {
-            hideBar?.cancel()
-            barVisible = false
-        } else {
+            // Reload, which the bar shows as loading. Touching the trackpad
+            // still brings the bar up on its own.
+            vm.reloadStream()
             pokeBar()
         }
     }

@@ -1324,6 +1324,17 @@ final class BigscreenViewModel {
     }
     private var stuckReopens: [Date] = []
 
+    /// Select while a stream plays: opens it fresh, as hopping to another
+    /// embed and back did, for a picture that froze or fell behind. What's on
+    /// screen stays until the new one has a picture.
+    func reloadStream() {
+        guard let ref = selected, ref == shown, playerError == nil, ref.playsInApp else { return }
+        reloading = true
+        load(ref, quality: wantsQuality)
+    }
+    /// The bar shows the reload as loading, the same as a switch.
+    private var reloading = false
+
     /// Select on the error screen.
     func retryStream() {
         guard playerError != nil, let ref = selected else { return }
@@ -1418,7 +1429,7 @@ final class BigscreenViewModel {
     /// one has a picture, which for a stream that's down can take minutes.
     var switching: Bool {
         guard let selected, selected.youTubeAppURL == nil, playerError == nil else { return false }
-        return selected != shown
+        return selected != shown || reloading
     }
     private var wantsMuted = false
     private var wantsQuality = BigscreenViewModel.fullBitRate
@@ -1433,6 +1444,7 @@ final class BigscreenViewModel {
     }
 
     private func clearPicture() {
+        reloading = false
         loadID += 1
         players.forEach { $0.replaceCurrentItem(with: nil) }
         streamURL = nil
@@ -1692,6 +1704,7 @@ final class BigscreenViewModel {
         active = 1 - active
         streamURL = url
         shown = ref
+        reloading = false
         backdrop = nil
         outgoing.isMuted = true
         player.isMuted = wantsMuted
