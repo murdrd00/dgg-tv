@@ -383,11 +383,11 @@ struct BigscreenView: View {
                 // Only beside pinned chat, where bars inside the stream sit
                 // inside the space chat already took.
                 LivePlayerView(player: vm.players[i], cropsBars: vm.cropsBars && watching && pinned,
-                               onCrop: { barCrops[i] = $0 }) { ready in
+                               onCrop: { crop, shape in withAnimation(.easeInOut(duration: 0.6)) { barCrops[i] = crop; barShapes[i] = shape } }) { ready in
                     vm.setDisplayReady(ready, player: i)
                 }
                 .padding(vm.chatSide == .right ? .trailing : .leading,
-                         pinned ? vm.chatWidth : 0)
+                         pinned ? chatWidth : 0)
                 .ignoresSafeArea()
                 .opacity(vm.fadingOut == i ? 0 : 1)
                 .zIndex(i == vm.top ? 1 : 0)
@@ -402,7 +402,7 @@ struct BigscreenView: View {
                     .scaledToFit()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .padding(vm.chatSide == .right ? .trailing : .leading,
-                             pinned ? vm.chatWidth : 0)
+                             pinned ? chatWidth : 0)
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
                     .transition(.opacity)
@@ -446,7 +446,7 @@ struct BigscreenView: View {
         HStack(spacing: 0) {
             if vm.chatSide == .right { Spacer(minLength: 0) }
             chatRail
-                .frame(width: vm.chatWidth)
+                .frame(width: chatWidth)
                 .background(Color(white: 0.07).opacity(pinned ? 1 : 0))
                 // Inline emote images would otherwise escape the rail and draw
                 // over the video at the same y as their line.
@@ -472,7 +472,7 @@ struct BigscreenView: View {
             VStack {
                 HStack(spacing: 0) {
                     if vm.chatSide == .left && chatVisible {
-                        Spacer().frame(width: vm.chatWidth)
+                        Spacer().frame(width: chatWidth)
                     }
                     embedBar
                         .clipShape(.capsule)
@@ -496,7 +496,7 @@ struct BigscreenView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     // In the corner of the picture, not behind chat.
                     .padding(.trailing, chatVisible && vm.chatSide == .right
-                             ? vm.chatWidth + 16 : 0)
+                             ? chatWidth + 16 : 0)
                     // Auto-hide leaves exactly as the bar does, so the two
                     // read as one row.
                     .opacity(shown ? 1 : 0)
@@ -670,13 +670,25 @@ struct BigscreenView: View {
     private static let badgeRoom: CGFloat = 150
 
     private var barRoom: CGFloat {
-        1760 - (chatVisible ? vm.chatWidth + 16 : 0) - (badgeInRow ? Self.badgeRoom : 0)
+        1760 - (chatVisible ? chatWidth + 16 : 0) - (badgeInRow ? Self.badgeRoom : 0)
     }
 
     /// On a YouTube embed Select means the on-screen button. That button is
     /// only drawn, never focusable: a real one would take focus and swallow
     /// Each player's crop past black bars, so a frame held over a skip matches.
     @State private var barCrops: [CGRect?] = [nil, nil]
+    @State private var barShapes: [CGFloat?] = [nil, nil]
+
+    /// Chat's width as drawn. Beside a cropped picture whose shape is close
+    /// to the space left, chat gives or takes the difference so the picture
+    /// fills it exactly: no bars and nothing trimmed. Otherwise the setting.
+    private var chatWidth: CGFloat {
+        let set = CGFloat(vm.chatWidth)
+        guard pinned, vm.cropsBars, let shape = barShapes[vm.top] ?? nil else { return set }
+        let fitted = Self.screen.width - shape * Self.screen.height
+        return abs(fitted - set) <= 160 && fitted >= 320 ? fitted : set
+    }
+    private static let screen = CGSize(width: 1920, height: 1080)
 
     private static func cropped(_ image: UIImage, to crop: CGRect?) -> UIImage {
         guard let crop, let cg = image.cgImage else { return image }
@@ -739,7 +751,7 @@ struct BigscreenView: View {
             .padding(.bottom, 60)
         }
         .padding(vm.chatSide == .right ? .trailing : .leading,
-                 chatVisible ? vm.chatWidth : 0)
+                 chatVisible ? chatWidth : 0)
         .animation(.snappy, value: vm.hostOffer)
         .allowsHitTesting(false)
     }
@@ -835,7 +847,7 @@ struct BigscreenView: View {
         // Overlay chat floats above this, so centre in what's left of the
         // screen or long messages run underneath it.
         .padding(vm.chatSide == .right ? .trailing : .leading,
-                 chatVisible && vm.chatMode == .overlay ? vm.chatWidth : 0)
+                 chatVisible && vm.chatMode == .overlay ? chatWidth : 0)
     }
 
     private var embedBar: some View {
@@ -969,7 +981,7 @@ struct BigscreenView: View {
     /// view, every flush rebuilt the whole screen, Home list included.
     private var chatRail: some View {
         ChatRailView(vm: vm, emotes: emotes, lineCache: lineCache,
-                     autoscroll: autoscroll, scrollTarget: scrollTarget)
+                     autoscroll: autoscroll, scrollTarget: scrollTarget, chatWidth: chatWidth)
     }
 }
 
@@ -1138,6 +1150,8 @@ struct ChatRailView: View {
     var lineCache: LineCache
     var autoscroll: Bool
     var scrollTarget: UUID?
+    /// As drawn, which can differ from the setting beside a cropped picture.
+    var chatWidth: CGFloat
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -1176,7 +1190,7 @@ struct ChatRailView: View {
                                             size: vm.chatFontSize) {
                                                 attributed(item)
                                             },
-                                        width: vm.chatWidth - 52)
+                                        width: chatWidth - 52)
                                 }
                             }
                             .opacity(vm.isOffTopic(item) ? 0.32 : 1)
@@ -1228,7 +1242,7 @@ struct ChatRailView: View {
     /// Builds one rail row: badges, nick in its flair colour, message with
     /// inline emotes — or a combo counter with no usernames at all.
     /// Chat's text width, less room for the pin mark.
-    private var pinTextWidth: CGFloat { vm.chatWidth - 52 - vm.chatFontSize * 1.6 }
+    private var pinTextWidth: CGFloat { chatWidth - 52 - vm.chatFontSize * 1.6 }
 
     private var pinFocused: Bool { vm.railActive && vm.railFocus == .pin }
 

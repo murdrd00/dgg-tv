@@ -76,9 +76,14 @@ final class BarDetector {
             candidate = next
             agreeing = 1
         }
-        guard agreeing >= 3, !Self.same(next, crop) else { return }
+        // Zooming further in waits longer: the dark top and bottom of a night
+        // scene can pass for bars for a few seconds, real bars don't leave.
+        let deeper = Self.area(next) < Self.area(crop) - 0.01
+        guard agreeing >= (deeper ? 5 : 3), !Self.same(next, crop) else { return }
         set(next)
     }
+
+    private static func area(_ r: CGRect?) -> CGFloat { r.map { $0.width * $0.height } ?? 1 }
 
     private static func same(_ a: CGRect?, _ b: CGRect?) -> Bool {
         guard let a, let b else { return a == nil && b == nil }
@@ -119,7 +124,10 @@ final class BarDetector {
         // Nearly all dark: a fade or a night scene, which says nothing.
         if top >= h / 2 || left >= w / 2 { return nil }
         // Matching pairs, the thinner of each.
-        let vBar = min(top, h - 1 - bottom), hBar = min(left, w - 1 - right)
+        var vBar = min(top, h - 1 - bottom), hBar = min(left, w - 1 - right)
+        // Thin "bars" are usually just a dark edge of the scene.
+        if vBar * 25 < h { vBar = 0 }
+        if hBar * 25 < w { hBar = 0 }
         let rect = CGRect(x: CGFloat(hBar) / CGFloat(w), y: CGFloat(vBar) / CGFloat(h),
                           width: CGFloat(w - 2 * hBar) / CGFloat(w), height: CGFloat(h - 2 * vBar) / CGFloat(h))
         // Very little left means a mostly dark frame, not bars.
