@@ -1579,6 +1579,9 @@ final class BigscreenViewModel {
                 next.replaceCurrentItem(with: item)
                 next.play()
                 watchPlayback(item)
+                if ref.platform == .angelthump {
+                    await standBack(item, on: next, id: id)
+                }
 
                 let deadline = Date().addingTimeInterval(15)
                 while !displayReady[nextIndex], item.status != .failed, Date() < deadline {
@@ -1636,6 +1639,25 @@ final class BigscreenViewModel {
     }
 
     private var liveLoaders: [LiveLoader?] = [nil, nil]
+
+    /// AngelThump has one quality, so a slow connection can't drop to a lower
+    /// one: the only protection is video already in hand. It keeps about 12s
+    /// and AVPlayer starts about 6s back, so this moves it to about 10s back,
+    /// near the oldest it has, before it's shown. A stall later only adds to it.
+    private func standBack(_ item: AVPlayerItem, on player: AVPlayer, id: Int) async {
+        let deadline = Date().addingTimeInterval(8)
+        while item.status != .readyToPlay || item.seekableTimeRanges.isEmpty {
+            guard id == loadID, item.status != .failed, Date() < deadline else { return }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        guard let range = item.seekableTimeRanges.last?.timeRangeValue else { return }
+        let start = range.start.seconds, end = range.end.seconds
+        // Not right at the oldest chunk, which is about to be dropped.
+        let target = max(start + 2.5, end - 10)
+        guard target.isFinite, target < player.currentTime().seconds - 1 else { return }
+        await player.seek(to: CMTime(seconds: target, preferredTimescale: 600),
+                          toleranceBefore: .zero, toleranceAfter: .positiveInfinity)
+    }
 
     /// Rewritten playlists state their bitrates scaled down, so a cap has to be too.
     private func peak(_ quality: Double, rewritten: Bool) -> Double {
