@@ -781,3 +781,14 @@ as the user. `dggprobe profile <name>` prints what the parser reads.
 
 On the TV the Profile screen has the card at 1000pt, buttons to turn it over, change the
 Login Key or sign out, and a QR code for destiny.gg/profile to edit it from a phone.
+
+## Rumble
+
+Rumble embeds (`#rumble/<id>`) can't play here. The embed page and oEmbed answer normally,
+but `embedJS/u3/?request=video`, which Rumble's player uses to get the stream, returns a
+Cloudflare challenge (`cf-mitigated: challenge`, "Just a moment...") outside a browser that
+solves it. Getting past that would be getting around bot protection, which this app
+doesn't do. tvOS has no web view, so Rumble's own embed player can't be used either.
+Picking one shows "Can't play in this app" with no retry countdown, and swiping skips it
+as before. Rumble has an Apple TV app; whether it takes links that open a stream can only
+be read off it once it's installed, as was done for Twitch.

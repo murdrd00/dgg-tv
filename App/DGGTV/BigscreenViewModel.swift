@@ -1335,12 +1335,24 @@ final class BigscreenViewModel {
 
     private static func explain(_ error: Error) -> String {
         if case ResolveError.offline = error { return offlineMessage }
+        if case ResolveError.unsupported(let platform) = error { return unsupported(platform) }
         return wontPlay
+    }
+
+    /// Rumble hands out its streams only to a browser that passes Cloudflare's
+    /// bot check, which this app doesn't attempt, so it has no stream to play.
+    private static func unsupported(_ platform: EmbedRef.Platform) -> String {
+        "\(platform.rawValue.capitalized) streams can't play in this app."
     }
 
     // MARK: - A stream that's down
 
     var errorIsOffline: Bool { playerError == Self.offlineMessage }
+    /// A platform it can't play at all, so trying again won't help.
+    var errorIsUnplayable: Bool {
+        guard let ref = selected, !ref.playsInApp else { return false }
+        return playerError == Self.unsupported(ref.platform)
+    }
     /// When the error screen next tries again by itself. Streams come back from
     /// crashes and restarts, and nobody should have to keep pressing Select.
     private(set) var retryAt: Date?
@@ -1350,7 +1362,7 @@ final class BigscreenViewModel {
     private(set) var avatars: [String: UIImage] = [:]
 
     private func scheduleRetry() {
-        guard let ref = selected else { return }
+        guard let ref = selected, !errorIsUnplayable else { return }
         let n = retryCounts[ref.token, default: 0]
         retryCounts[ref.token] = n + 1
         // Offline is checked at a steady pace; a failure backs off.

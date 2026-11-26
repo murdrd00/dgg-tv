@@ -756,7 +756,8 @@ struct BigscreenView: View {
 
             VStack(spacing: 8) {
                 Text(vm.name(for: ref)).font(.title2.weight(.semibold))
-                Text(vm.errorIsOffline ? "Offline" : "Couldn't connect")
+                Text(vm.errorIsUnplayable ? "Can't play in this app"
+                     : vm.errorIsOffline ? "Offline" : "Couldn't connect")
                     .font(.title3).foregroundStyle(.white.opacity(0.7))
             }
             // A range that ends before it starts is a crash, and the time can
@@ -766,7 +767,8 @@ struct BigscreenView: View {
                     .font(.callout).monospacedDigit()
                     .foregroundStyle(.white.opacity(0.45))
             }
-            Text("Select to check now · Swipe for another embed")
+            Text(vm.errorIsUnplayable ? "\(ref.platform.rawValue.capitalized) only plays in a browser · Swipe for another embed"
+                                      : "Select to check now · Swipe for another embed")
                 .font(.callout).foregroundStyle(.white.opacity(0.45))
         }
         .multilineTextAlignment(.center)
