@@ -8,9 +8,14 @@ import CoreVideo
 ///
 /// A frame is looked at every 2 seconds, a sparse grid of pixels, so it costs
 /// next to nothing. Bars are taken as matching pairs, the thinner of each, so
-/// a subtitle in the bottom bar doesn't pull the picture off centre. A change
-/// has to hold for three looks in a row (6 seconds) before it's used, and a
-/// dark scene or fade says nothing, so the picture doesn't pump.
+/// a subtitle in the bottom bar doesn't pull the picture off centre.
+///
+/// A dark scene can only make the picture look smaller, its own dark edges
+/// passing for bars, never bigger. So the picture used is the largest seen
+/// in the last minute: a brighter frame widens it at once, and it narrows
+/// only once a whole minute has looked smaller, as when the show itself
+/// changes shape. Without that, a dark scene pumped the zoom, and beside
+/// chat that fits itself to the picture, the chat.
 @MainActor
 final class BarDetector {
     private(set) var crop: CGRect?
@@ -20,8 +25,10 @@ final class BarDetector {
     private var item: AVPlayerItem?
     private var output: AVPlayerItemVideoOutput?
     private var timer: Timer?
-    private var candidate: CGRect?
-    private var agreeing = 0
+    /// The picture found by each recent look, newest last.
+    private var recent: [CGRect] = []
+    private static let window = 30   // looks, 2 seconds apart
+    private static let firstLooks = 3
 
     func watch(_ player: AVPlayer?, enabled: Bool) {
         let player = enabled ? player : nil
@@ -41,8 +48,7 @@ final class BarDetector {
         if let output, let item { item.remove(output) }
         output = nil
         item = nil
-        candidate = nil
-        agreeing = 0
+        recent = []
     }
 
     private func set(_ new: CGRect?) {
@@ -68,18 +74,19 @@ final class BarDetector {
         let time = output.itemTime(forHostTime: CACurrentMediaTime())
         guard let buffer = output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil),
               let found = Self.picture(in: buffer) else { return }
+        recent.append(found)
+        if recent.count > Self.window { recent.removeFirst() }
+        guard recent.count >= Self.firstLooks else { return }
+        // The largest picture seen lately: both pairs of bars are centred, so
+        // that's the widest width and the tallest height.
+        let w = recent.map(\.width).max() ?? 1, h = recent.map(\.height).max() ?? 1
+        let largest = CGRect(x: (1 - w) / 2, y: (1 - h) / 2, width: w, height: h)
         // Bars under 3% a side aren't worth zooming for.
-        let next: CGRect? = found.width > 0.94 && found.height > 0.94 ? nil : found
-        if Self.same(next, candidate) {
-            agreeing += 1
-        } else {
-            candidate = next
-            agreeing = 1
-        }
-        // Zooming further in waits longer: the dark top and bottom of a night
-        // scene can pass for bars for a few seconds, real bars don't leave.
-        let deeper = Self.area(next) < Self.area(crop) - 0.01
-        guard agreeing >= (deeper ? 5 : 3), !Self.same(next, crop) else { return }
+        let next: CGRect? = w > 0.94 && h > 0.94 ? nil : largest
+        guard !Self.same(next, crop) else { return }
+        // Narrowing waits for a full window of smaller looks; widening doesn't.
+        let narrower = Self.area(next) < Self.area(crop)
+        if narrower, crop != nil, recent.count < Self.window { return }
         set(next)
     }
 
