@@ -29,6 +29,7 @@
 		CD1948FCF4560BA446E38F4E /* TVServices.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = EDA44B68CBCAD035DBAC1B9D /* TVServices.framework */; };
 		D33D16ED47CF4EC593A68356 /* ProfileScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4AD8F7269004CB97D43B4066 /* ProfileScreen.swift */; };
 		DCF1D934C5612160836D2BB7 /* LivePlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 953D70CBF0BF992660644F89 /* LivePlayerView.swift */; };
+		E32D0BE6CAAF768484F3FADE /* BarDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14DDC22A50CD1E78F64BCACD /* BarDetector.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -57,6 +58,7 @@
 
 /* Begin PBXFileReference section */
 		0A0C04824CC3F973D6D50AAE /* dgg-tv */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "dgg-tv"; path = .; sourceTree = SOURCE_ROOT; };
+		14DDC22A50CD1E78F64BCACD /* BarDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BarDetector.swift; sourceTree = "<group>"; };
 		20A60DCE176DE9067239EF30 /* BigscreenViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BigscreenViewModel.swift; sourceTree = "<group>"; };
 		469CB1FCBD759974148BB2DA /* LineCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LineCache.swift; sourceTree = "<group>"; };
 		4AD8F7269004CB97D43B4066 /* ProfileScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileScreen.swift; sourceTree = "<group>"; };
@@ -109,6 +111,7 @@
 				A4DB951FDDA67E8980033CE7 /* AnimatedEmote.swift */,
 				6FE8AED514DAC5FFF29FAD72 /* App.swift */,
 				A21A367CCFC17D56843CDCBB /* Assets.xcassets */,
+				14DDC22A50CD1E78F64BCACD /* BarDetector.swift */,
 				87C302D0276FEA18535FF7AD /* BigscreenView.swift */,
 				20A60DCE176DE9067239EF30 /* BigscreenViewModel.swift */,
 				B331D49C86B36B1EDC8BDE01 /* ChatLineLabel.swift */,
@@ -279,6 +282,7 @@
 			files = (
 				5A543047B544A520A05F9586 /* AnimatedEmote.swift in Sources */,
 				46D20A593A9C94F8C5536F7A /* App.swift in Sources */,
+				E32D0BE6CAAF768484F3FADE /* BarDetector.swift in Sources */,
 				7D60B5A3B347BC0CE92B1736 /* BigscreenView.swift in Sources */,
 				042D47AE355709D4442DC053 /* BigscreenViewModel.swift in Sources */,
 				910371AC707CEAE730292736 /* ChatLineLabel.swift in Sources */,

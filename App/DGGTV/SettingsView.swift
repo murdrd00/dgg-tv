@@ -12,7 +12,7 @@ struct SettingsView: View {
 
     private enum Field: Hashable {
         case account, showChat, darkenChat, chatSide, chatMode, chatWidth, fontSize
-        case preview, barDelay, latency, minimizeLatency, followHosts, about
+        case preview, barDelay, latency, minimizeLatency, cropBars, followHosts, about
         case done
     }
 
@@ -126,6 +126,7 @@ struct SettingsView: View {
         case .barDelay:    return "Hide embed bar after"
         case .latency:     return "Latency counter"
         case .minimizeLatency:    return "Minimize latency"
+        case .cropBars:           return "Crop black bars"
         case .followHosts: return "Follow hosts"
         case .about:       return "About DGGTV"
         case .done, nil:   return "Done"
@@ -150,6 +151,7 @@ struct SettingsView: View {
         case .barDelay:        return "How long the embed bar stays up. All the way up is never."
         case .latency:         return "Seconds behind live, top right. Auto-hide follows the embed bar."
         case .minimizeLatency: return "Kick only. Off runs about 15 seconds behind."
+        case .cropBars:        return "With chat pinned, zooms in when a stream has black bars built in, like a 4:3 show sent as widescreen."
         case .followHosts:
             return "Switches when the mods host something or Destiny goes live. "
                  + "Ask offers it first."
@@ -213,6 +215,8 @@ struct SettingsView: View {
                     .focused($focus, equals: .latency)
                 SwitchRow(label: "Minimize latency", isOn: $vm.minimizesLatency)
                     .focused($focus, equals: .minimizeLatency)
+                SwitchRow(label: "Crop black bars", isOn: $vm.cropsBars)
+                    .focused($focus, equals: .cropBars)
                 ValueRow(label: "Follow hosts", value: vm.hostFollowing.label) {
                     vm.hostFollowing = vm.hostFollowing.next
                 }

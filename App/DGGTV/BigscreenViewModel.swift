@@ -337,6 +337,12 @@ final class BigscreenViewModel {
         }
     }
 
+    /// Zooms past black bars burned into a stream, e.g. a 4:3 show in a 16:9
+    /// frame. See `BarDetector`.
+    var cropsBars: Bool = Saved.value("cropsBars", true) {
+        didSet { Saved.store(cropsBars, "cropsBars") }
+    }
+
     /// Set by the view: true while a stream is open rather than the list.
     var isWatching = false
     /// Dims lines from people watching something else, as destiny.gg can.

@@ -380,7 +380,10 @@ struct BigscreenView: View {
             Color.black.ignoresSafeArea().opacity(watching ? 1 : 0)
 
             ForEach(vm.players.indices, id: \.self) { i in
-                LivePlayerView(player: vm.players[i]) { ready in
+                // Only beside pinned chat, where bars inside the stream sit
+                // inside the space chat already took.
+                LivePlayerView(player: vm.players[i], cropsBars: vm.cropsBars && watching && pinned,
+                               onCrop: { barCrops[i] = $0 }) { ready in
                     vm.setDisplayReady(ready, player: i)
                 }
                 .padding(vm.chatSide == .right ? .trailing : .leading,
@@ -394,7 +397,7 @@ struct BigscreenView: View {
 
             // Holds the picture still across a skip and dissolves into the new one.
             if let frame = vm.skipFrame {
-                Image(uiImage: frame)
+                Image(uiImage: Self.cropped(frame, to: barCrops[vm.top]))
                     .resizable()
                     .scaledToFit()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -672,6 +675,17 @@ struct BigscreenView: View {
 
     /// On a YouTube embed Select means the on-screen button. That button is
     /// only drawn, never focusable: a real one would take focus and swallow
+    /// Each player's crop past black bars, so a frame held over a skip matches.
+    @State private var barCrops: [CGRect?] = [nil, nil]
+
+    private static func cropped(_ image: UIImage, to crop: CGRect?) -> UIImage {
+        guard let crop, let cg = image.cgImage else { return image }
+        let w = CGFloat(cg.width), h = CGFloat(cg.height)
+        let rect = CGRect(x: crop.minX * w, y: crop.minY * h, width: crop.width * w, height: crop.height * h).integral
+        guard let part = cg.cropping(to: rect) else { return image }
+        return UIImage(cgImage: part, scale: image.scale, orientation: image.imageOrientation)
+    }
+
     /// left/right, trapping you on this embed.
     private func selectPressed() {
         if vm.acceptHostOffer() { return }

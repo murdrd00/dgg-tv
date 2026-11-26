@@ -9,15 +9,56 @@ import AVKit
 struct LivePlayerView: UIViewRepresentable {
 
     let player: AVPlayer
+    /// Zoom past black bars burned into the stream, like 4:3 sent as 16:9.
+    var cropsBars = false
+    var onCrop: (CGRect?) -> Void = { _ in }
     /// Whether a frame is actually ready to show. "Playing" can come first,
     /// and swapping to a player at that point shows nothing.
     var onDisplayReady: (Bool) -> Void = { _ in }
 
     final class Surface: UIView {
-        override static var layerClass: AnyClass { AVPlayerLayer.self }
-        var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+        let playerLayer = AVPlayerLayer()
         var onDisplayReady: (Bool) -> Void = { _ in }
+        var onCrop: (CGRect?) -> Void = { _ in }
         private var readyObserver: NSKeyValueObservation?
+        let bars = BarDetector()
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            layer.addSublayer(playerLayer)
+            clipsToBounds = true
+            bars.onChange = { [weak self] in
+                guard let self else { return }
+                placeVideo(animated: true)
+                onCrop(bars.crop)
+            }
+        }
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            placeVideo(animated: false)
+        }
+
+        /// The whole frame, or with bars found, the picture inside them fitted
+        /// to the view and the bars pushed out past its edges.
+        private func placeVideo(animated: Bool) {
+            var frame = bounds
+            if let crop = bars.crop, let size = playerLayer.player?.currentItem?.presentationSize,
+               size.width > 0, size.height > 0, bounds.width > 0 {
+                let content = CGSize(width: size.width * crop.width, height: size.height * crop.height)
+                let fit = min(bounds.width / content.width, bounds.height / content.height)
+                let full = CGSize(width: size.width * fit, height: size.height * fit)
+                frame = CGRect(x: bounds.midX - (crop.midX * full.width),
+                               y: bounds.midY - (crop.midY * full.height),
+                               width: full.width, height: full.height)
+            }
+            CATransaction.begin()
+            CATransaction.setDisableActions(!animated)
+            CATransaction.setAnimationDuration(0.6)
+            playerLayer.frame = frame
+            CATransaction.commit()
+        }
 
         func watchReadiness() {
             readyObserver = playerLayer.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] l, _ in
@@ -34,13 +75,21 @@ struct LivePlayerView: UIViewRepresentable {
         v.playerLayer.player = player
         v.playerLayer.videoGravity = .resizeAspect
         v.onDisplayReady = onDisplayReady
+        v.onCrop = onCrop
         v.watchReadiness()
+        v.bars.watch(player, enabled: cropsBars)
         return v
     }
 
     func updateUIView(_ v: Surface, context: Context) {
         if v.playerLayer.player !== player { v.playerLayer.player = player }
         v.onDisplayReady = onDisplayReady
+        v.onCrop = onCrop
+        v.bars.watch(player, enabled: cropsBars)
+    }
+
+    static func dismantleUIView(_ v: Surface, coordinator: ()) {
+        v.bars.watch(nil, enabled: false)
     }
 }
 
