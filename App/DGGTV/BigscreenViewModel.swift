@@ -1560,7 +1560,13 @@ final class BigscreenViewModel {
                     && !plainStreams.contains(ref.token)
                 let loader = lowLatency ? LiveLoader() : nil
                 liveLoaders[nextIndex] = loader
-                let item = loader.map { AVPlayerItem(asset: $0.asset(for: url)) } ?? AVPlayerItem(url: url)
+                // AngelThump has one quality, so chunks come several at a time
+                // to keep ahead; see `ChunkRelay`. Plain again if that fails.
+                let relayed = ref.platform == .angelthump && !plainStreams.contains(ref.token)
+                    ? await ChunkRelay.shared.url(for: url) : nil
+                guard id == loadID else { return }
+                let item = loader.map { AVPlayerItem(asset: $0.asset(for: url)) }
+                    ?? AVPlayerItem(url: relayed ?? url)
                 item.preferredPeakBitRate = peak(quality, rewritten: lowLatency)
                 // Rewritten streams buffer all the way to the edge, so one skip
                 // can see the whole distance. With 4 it took several small ones.
@@ -1589,7 +1595,7 @@ final class BigscreenViewModel {
                     guard id == loadID else { return }
                 }
                 guard id == loadID else { return }
-                if item.status == .failed, lowLatency {
+                if item.status == .failed, lowLatency || relayed != nil {
                     plainStreams.insert(ref.token)
                     load(ref, quality: quality)
                 } else if item.status == .failed {

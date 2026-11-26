@@ -24,6 +24,9 @@ targets:
             CFBundleURLSchemes: [dggtv]
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
+        # ChunkRelay serves AngelThump's chunks to AVPlayer from 127.0.0.1.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
         # The same dark blue as Home, so launching fades straight into the list
         # instead of flashing black.
         UILaunchScreen:
