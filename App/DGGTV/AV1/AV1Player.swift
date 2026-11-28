@@ -1,5 +1,6 @@
 import AVFoundation
 import OSLog
+import DGGKit
 
 /// Plays an AngelThump stream sent as AV1 on an Apple TV with no AV1 hardware.
 ///
@@ -224,10 +225,9 @@ final class AV1Player: @unchecked Sendable {
     private func download(master: URL, gen: Int) async {
         guard let masterData = await Self.get(master),
               let masterText = String(data: masterData, encoding: .utf8),
-              let line = masterText.components(separatedBy: "\n")
-                .map({ $0.trimmingCharacters(in: .whitespaces) })
-                .first(where: { !$0.isEmpty && !$0.hasPrefix("#") }),
-              let media = URL(string: line, relativeTo: master)?.absoluteURL else {
+              // Already the media playlist, when its server was swapped.
+              let media = AngelThumpEdges.mediaLine(in: masterText)
+                .map({ URL(string: $0, relativeTo: master)?.absoluteURL }) ?? master else {
             report("no playlist", gen)
             return
         }

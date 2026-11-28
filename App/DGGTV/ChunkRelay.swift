@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import DGGKit
 
 /// Fetches a stream's chunks several at a time and hands them to AVPlayer from
 /// memory, through a tiny web server on the TV itself (127.0.0.1).
@@ -177,8 +178,28 @@ private actor ChunkStore {
         return sessions[turn]
     }
 
+    /// AngelThump servers that stopped answering, and the one used instead.
+    private var swapped: [String: String] = [:]
+
+    private func routed(_ url: URL) -> URL {
+        guard AngelThumpEdges.isEdge(url), let host = url.host?.lowercased(),
+              let other = swapped[host] else { return url }
+        return AngelThumpEdges.on(other, url)
+    }
+
     func fetchPlaylist(_ url: URL) async -> (Data, String)? {
-        await Self.get(url, nextSession())
+        let target = routed(url)
+        guard AngelThumpEdges.isEdge(url) else { return await Self.get(target, nextSession()) }
+        // A server that goes quiet mid-stream is swapped for one that answers,
+        // well before the player runs out of picture.
+        if let text = await AngelThumpEdges.fetch(target, timeout: 4) {
+            return (Data(text.utf8), "application/vnd.apple.mpegurl")
+        }
+        guard let host = url.host?.lowercased(),
+              let (other, text) = await AngelThumpEdges.fastest(
+                for: url, excluding: [target.host?.lowercased() ?? ""]) else { return nil }
+        swapped[host] = other.host?.lowercased()
+        return (Data(text.utf8), "application/vnd.apple.mpegurl")
     }
 
     func prefetch(_ urls: [URL]) {
@@ -196,7 +217,8 @@ private actor ChunkStore {
     @discardableResult
     private func begin(_ url: URL) -> Task<(Data, String)?, Never> {
         let parts = (0..<Self.pieces).map { _ in nextSession() }
-        let task = Task { await Self.getInPieces(url, parts) }
+        let from = routed(url)
+        let task = Task { await Self.getInPieces(from, parts) }
         tasks[url] = task
         order.append(url)
         // About a minute of 2-second chunks, so memory stays small.

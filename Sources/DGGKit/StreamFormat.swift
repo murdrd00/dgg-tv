@@ -17,11 +17,10 @@ public enum StreamFormat {
     /// looks for AV1's sample entry, `av01`. False if anything can't be read.
     public static func isAV1(master: URL) async -> Bool {
         guard let masterText = await text(master),
-              let mediaLine = masterText.components(separatedBy: "\n")
-                .map({ $0.trimmingCharacters(in: .whitespaces) })
-                .first(where: { !$0.isEmpty && !$0.hasPrefix("#") }),
-              let media = URL(string: mediaLine, relativeTo: master)?.absoluteURL,
-              let mediaText = await text(media),
+              // Or already the media playlist, when its server was swapped.
+              let media = AngelThumpEdges.mediaLine(in: masterText)
+                .map({ URL(string: $0, relativeTo: master)?.absoluteURL }) ?? master,
+              let mediaText = media == master ? masterText : await text(media),
               let map = mediaText.components(separatedBy: "\n").first(where: { $0.hasPrefix("#EXT-X-MAP") }),
               let a = map.range(of: "URI=\""),
               let b = map[a.upperBound...].firstIndex(of: "\""),
