@@ -156,7 +156,8 @@ struct SettingsView: View {
             return "Switches when the mods host something or Destiny goes live. "
                  + "Ask offers it first."
         case .about:
-            return "Unofficial fan app by murdrd. Version \(version). Scan for the source."
+            return "Unofficial fan app by murdrd. Version \(version). Scan for the source.\n\n"
+                 + "AV1 playback uses dav1d, © 2018-2019 VideoLAN and dav1d authors, BSD 2-Clause licence."
         case .done, nil:       return "Or press Menu."
         }
     }

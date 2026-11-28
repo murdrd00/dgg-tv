@@ -14,6 +14,10 @@ Create a Login Key on destiny.gg under Profile, then Developer, and paste it in 
 
 DGGTV can't post in chat. The only thing it ever sends is a poll vote you choose.
 
+## Credits
+
+AV1 streams play with [dav1d](https://code.videolan.org/videolan/dav1d), © 2018-2019 VideoLAN and dav1d authors, under the BSD 2-Clause licence ([full text](Vendor/dav1d/COPYING)).
+
 ## Development
 
 Shared code is in the `DGGKit` package under `Sources`, and the app is in `App/DGGTV`. Run `xcodegen` after adding app files. [NOTES.md](NOTES.md) has the longer story.
