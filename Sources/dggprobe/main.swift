@@ -371,6 +371,8 @@ case "verbs":
         if case .names = ev { counts["NAMES", default: 0] += 1 }
         if case .history = ev { counts["HISTORY", default: 0] += 1 }
         if case .userUpdate = ev { counts["UPDATEUSER", default: 0] += 1 }
+        if case .xposts(let xs) = ev { counts["PAIDEVENTS", default: 0] += 1; samples["PAIDEVENTS"] = "\(xs.count) post(s) on X: " + xs.map { "@\($0.handle) until \($0.expires): \($0.text)" }.joined(separator: " | ") }
+        if case .xpost(let x) = ev { counts["XPOST", default: 0] += 1; samples["XPOST"] = "@\(x.handle) until \(x.expires): \(x.text)" }
     }
     killer.cancel()
     print("--- verbs seen ---")
@@ -432,6 +434,11 @@ case "chat":
             }
         case .broadcast(let text, _):
             print("** BROADCAST: \(text)")
+        case .xpost(let x):
+            print("** XPOST @\(x.handle) until \(x.expires): \(x.text)")
+        case .xposts(let xs):
+            print("** PAIDEVENTS: \(xs.count) post(s) on X up")
+            for x in xs { print("     @\(x.handle) until \(x.expires): \(x.text)") }
         case .moderated(let nick, let action):
             print("** \(action): purging messages from \(nick)")
         case .protocolError(let e):

@@ -26,13 +26,15 @@ enum DebugRemote {
     static let menu = Notification.Name("debug.menu")
     static let playPause = Notification.Name("debug.playpause")
     static let select = Notification.Name("debug.select")
+    static let up = Notification.Name("debug.up")
     private static var tokens: [Int32] = []
 
     static func install() {
         guard tokens.isEmpty else { return }
         for (darwin, name) in [("com.murdrd.dggtv.debug.menu", menu),
                                ("com.murdrd.dggtv.debug.playpause", playPause),
-                               ("com.murdrd.dggtv.debug.select", select)] {
+                               ("com.murdrd.dggtv.debug.select", select),
+                               ("com.murdrd.dggtv.debug.up", up)] {
             var t: Int32 = 0
             notify_register_dispatch(darwin, &t, .main) { _ in
                 NotificationCenter.default.post(name: name, object: nil)
@@ -306,6 +308,9 @@ struct BigscreenView: View {
         .onReceive(NotificationCenter.default.publisher(for: DebugRemote.select)) { _ in
             if watching, !showSettings { selectPressed() }
         }
+        .onReceive(NotificationCenter.default.publisher(for: DebugRemote.up)) { _ in
+            if watching, !showSettings { upPressed() }
+        }
         #endif
         .onReceive(rank)  { _ in vm.tick() }
         .onReceive(liveness) { _ in vm.refreshLiveness() }
@@ -523,7 +528,9 @@ struct BigscreenView: View {
         .background {
             if !showSettings {
                 RemoteTouchSurface(onPan: handlePan, onSideways: handleSideways,
-                                   onSelect: selectPressed)
+                                   onSelect: selectPressed,
+                                   onUp: upPressed,
+                                   onTouch: { pokeBar() })
             }
         }
         .focusable()
@@ -638,7 +645,19 @@ struct BigscreenView: View {
 
     /// Up or down clicked. Clicks pick things, the pin and poll options, and
     /// never scroll chat: that's what swipes are for.
+    /// A real click on the top of the remote, which outranks any swipe: chat
+    /// stops wherever it was scrolled and the pin is highlighted.
+    private func upPressed() {
+        guard chatVisible || vm.railHasStops else { pokeBar(); return }
+        if !autoscroll { followLiveChat() }
+        vm.focusPin()
+        upPressedAt = Date()
+    }
+    /// The same click can arrive again as a move command; that one's dropped.
+    @State private var upPressedAt = Date.distantPast
+
     private func clickVertical(_ direction: Int) {
+        if direction < 0, Date().timeIntervalSince(upPressedAt) < 0.5 { return }
         // A swipe can arrive as a move command too once it ends.
         guard Date().timeIntervalSince(lastSwipeEnd) > 0.4 else { return }
         if chatVisible || vm.railHasStops { vm.moveRailFocus(direction) } else { pokeBar() }
@@ -1014,6 +1033,38 @@ struct BigscreenView: View {
     }
 }
 
+/// A post on X at the top of chat while it's up, as the site shows when
+/// Destiny posts: who, the post itself, and a bar running down to when it goes.
+struct XPostCard: View {
+    let post: XPost
+    let size: CGFloat
+    @State private var shownAt = Date()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("@\(post.handle) posted on X")
+                .font(.system(size: size * 0.75, weight: .semibold))
+                .foregroundStyle(.secondary)
+            Text(post.text)
+                .font(.system(size: size))
+                .fixedSize(horizontal: false, vertical: true)
+            TimelineView(.periodic(from: .now, by: 0.5)) { context in
+                let total = max(1, post.expires.timeIntervalSince(shownAt))
+                let share = min(max(post.expires.timeIntervalSince(context.date) / total, 0), 1)
+                GeometryReader { box in
+                    Capsule().fill(.white.opacity(0.5))
+                        .frame(width: box.size.width * share)
+                }
+            }
+            .frame(height: 4)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .chatCard()
+        .transition(.opacity)
+        .id(post.id)
+    }
+}
+
 /// A poll at the top of chat. Its own view, so votes pouring in redraw this and
 /// not the chat beneath it.
 struct PollCard: View {
@@ -1195,6 +1246,7 @@ struct ChatRailView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if !compact { header }
+            if !compact, let post = vm.shownXPost { XPostCard(post: post, size: vm.chatFontSize) }
             if !compact, let pin = vm.shownPin { pinCard(pin) }
 
             if !compact { PollCard(vm: vm) }

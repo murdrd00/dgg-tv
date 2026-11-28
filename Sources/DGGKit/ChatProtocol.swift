@@ -1,7 +1,7 @@
 import Foundation
 
 // DGG frames are "<VERB> <json>". Verbs observed live:
-// MSG, NAMES, HISTORY, UPDATEUSER, PIN, SPOTLIGHT, SPOTLIGHTS, PAIDEVENTS, ME.
+// MSG, NAMES, HISTORY, UPDATEUSER, PIN, SPOTLIGHT, SPOTLIGHTS, PAIDEVENTS, XPOST, ME.
 
 /// What a user currently has open on bigscreen. This is the real source of
 /// the embed list — the site ranks embeds by how many people are watching,
@@ -125,6 +125,41 @@ public enum PollLog {
     }
 }
 
+/// A post on X shown at the top of chat for a while, as the site's event bar
+/// does when Destiny posts. Arrives as `XPOST`, and in `PAIDEVENTS` (what's
+/// still up) on connect.
+public struct XPost: Sendable, Equatable, Identifiable {
+    public let id: String
+    public let handle: String
+    public let text: String
+    public let url: URL?
+    public let expires: Date
+
+    init?(json: [String: Any]) {
+        guard let handle = json["handle"] as? String, !handle.isEmpty else { return nil }
+        self.handle = handle
+        text = json["text"] as? String ?? ""
+        url = (json["url"] as? String).flatMap(URL.init(string:))
+        let posted = XPost.date(json["timestamp"]) ?? Date()
+        // Without an expiry, the site's usual minute or so.
+        expires = XPost.date(json["expirationTimestamp"]) ?? posted.addingTimeInterval(60)
+        id = json["uuid"] as? String ?? "\(handle)-\(posted.timeIntervalSince1970)"
+    }
+
+    /// Milliseconds, seconds or an ISO date: whichever it comes as.
+    static func date(_ value: Any?) -> Date? {
+        if let n = value as? Double { return Date(timeIntervalSince1970: n > 1e11 ? n / 1000 : n) }
+        if let n = value as? Int { return date(Double(n)) }
+        if let s = value as? String {
+            if let n = Double(s) { return date(n) }
+            let f = ISO8601DateFormatter()
+            f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            return f.date(from: s) ?? ISO8601DateFormatter().date(from: s)
+        }
+        return nil
+    }
+}
+
 public enum ChatEvent: Sendable {
     case connected
     /// The pinned message, sent on connecting and when it changes. A nil line
@@ -143,6 +178,10 @@ public enum ChatEvent: Sendable {
     case history([ChatLine])
     case userUpdate(ChatUser)
     case broadcast(text: String, at: Date)
+    /// One new post on X.
+    case xpost(XPost)
+    /// The posts still up, sent on connect: replaces any shown.
+    case xposts([XPost])
     case names(count: Int, users: [ChatUser])
     case join(nick: String)
     case quit(nick: String)
@@ -273,6 +312,18 @@ public enum FrameParser {
             guard let p = try? dec.decode(MessagePayload.self, from: bytes),
                   let target = p.data, !target.isEmpty else { return nil }
             return .moderated(nick: target, action: verb)
+
+        case "XPOST":
+            return object(bytes).flatMap { XPost(json: $0) }.map { .xpost($0) }
+
+        case "PAIDEVENTS":
+            // Raw "EVENT {...}" strings, like HISTORY. Only posts on X are kept.
+            guard let raws = try? dec.decode([String].self, from: bytes) else { return nil }
+            let posts: [XPost] = raws.compactMap { entry in
+                guard let (v, j) = split(entry), v == "XPOST" else { return nil }
+                return object(Data(j.utf8)).flatMap { XPost(json: $0) }
+            }
+            return .xposts(posts)
 
         case "ERR":
             return .protocolError(json)

@@ -406,9 +406,12 @@ final class BigscreenViewModel {
         // With one embed up there's nothing else to tell apart, so chat
         // shows as normal whatever the setting.
         guard darkensOtherEmbeds, isWatching, embeds.count > 1, let sel = selected else { return false }
+        // Someone watching nothing in chat is nearly always watching the main
+        // embed somewhere else (a TV, another tab), so they count as on it.
+        let top = embeds.max { $0.viewers < $1.viewers }?.ref
         switch item {
-        case .message(let d):          return d.line.watching?.embed != sel
-        case .combo(_, _, _, let on):  return !on.contains(sel)
+        case .message(let d):          return (d.line.watching?.embed ?? top) != sel
+        case .combo(_, _, _, let on):  return !on.contains(sel) && !(on.isEmpty && top == sel)
         }
     }
 
@@ -746,6 +749,26 @@ final class BigscreenViewModel {
     }
 
     var shownPin: DisplayLine? { pinID == hiddenPin ? nil : pinned }
+
+    // MARK: - Posts on X
+
+    /// When Destiny posts on X, chat shows it at the top for a while (the
+    /// site's event bar). Those still up, soonest to go first.
+    private(set) var xPosts: [XPost] = []
+    /// The newest one up.
+    var shownXPost: XPost? { xPosts.max { $0.expires < $1.expires } }
+    @ObservationIgnored private var xPostExpiry: Task<Void, Never>?
+
+    private func showXPosts(_ posts: [XPost]) {
+        xPosts = posts.filter { $0.expires > Date() }.sorted { $0.expires < $1.expires }
+        xPostExpiry?.cancel()
+        guard let next = xPosts.first else { return }
+        xPostExpiry = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(max(0.5, next.expires.timeIntervalSinceNow)))
+            guard !Task.isCancelled, let self else { return }
+            self.showXPosts(self.xPosts)
+        }
+    }
     /// Something's pinned but hidden, so the small button stands in for it.
     var pinIsHidden: Bool { pinned != nil && shownPin == nil }
 
@@ -837,6 +860,13 @@ final class BigscreenViewModel {
     }
 
     func clearRailFocus() { railFocus = nil }
+
+    /// The up click: straight to the pin, wherever the remote was (scrolling
+    /// chat, swiping embeds). With no pin, the first thing chat has.
+    func focusPin() {
+        let stops = railStops
+        railFocus = stops.contains(.pin) ? .pin : stops.first
+    }
 
     private func logPollState(_ what: String) {
         PollLog.add("\(what) watching=\(isWatching) homeChat=\(homeChatFocused) "
@@ -1191,6 +1221,10 @@ final class BigscreenViewModel {
         case .quit:
             viewerCount = max(0, viewerCount - 1)
 
+        case .xpost(let post):
+            showXPosts(xPosts.filter { $0.id != post.id } + [post])
+        case .xposts(let posts):
+            showXPosts(posts)
         case .broadcast, .unhandled, .protocolError:
             break
         }

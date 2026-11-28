@@ -1,5 +1,17 @@
 import SwiftUI
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
+
+/// Reports a finger landing on the remote's surface, before it moves, then
+/// steps aside so the pan still gets the swipe.
+final class TouchDownRecognizer: UIGestureRecognizer {
+    var onTouch: () -> Void = {}
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        onTouch()
+        state = .failed
+    }
+}
 
 /// Continuous Siri Remote trackpad input, plus left/right and Select clicks.
 ///
@@ -24,6 +36,11 @@ struct RemoteTouchSurface: UIViewRepresentable {
     var onStep: ((Int) -> Void)?
     /// A click on the centre of the remote.
     var onSelect: (() -> Void)?
+    /// A click on the top of the remote: a real press, which a swipe never
+    /// makes, so it can be acted on whatever the remote was doing.
+    var onUp: (() -> Void)?
+    /// A finger touching the remote's surface, before any swipe.
+    var onTouch: (() -> Void)?
     /// Sliders need horizontal pans; the main view must not take them.
     var verticalOnly = true
 
@@ -49,6 +66,20 @@ struct RemoteTouchSurface: UIViewRepresentable {
         if onSelect != nil {
             recognizers.append(tap(.select, c, #selector(Coordinator.select)))
         }
+        if onUp != nil {
+            let up = tap(.upArrow, c, #selector(Coordinator.up))
+            up.delegate = c
+            recognizers.append(up)
+        }
+        if onTouch != nil {
+            let touch = TouchDownRecognizer()
+            touch.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirect.rawValue)]
+            touch.cancelsTouchesInView = false
+            touch.delaysTouchesBegan = false
+            touch.delegate = c
+            touch.onTouch = { [weak c] in c?.onTouch?() }
+            recognizers.append(touch)
+        }
         v.recognizers = recognizers
         return v
     }
@@ -65,6 +96,8 @@ struct RemoteTouchSurface: UIViewRepresentable {
         context.coordinator.onSideways = onSideways
         context.coordinator.onStep = onStep
         context.coordinator.onSelect = onSelect
+        context.coordinator.onUp = onUp
+        context.coordinator.onTouch = onTouch
         context.coordinator.verticalOnly = verticalOnly
     }
 
@@ -89,6 +122,8 @@ struct RemoteTouchSurface: UIViewRepresentable {
         private var sideways = false
         var onStep: ((Int) -> Void)?
         var onSelect: (() -> Void)?
+        var onUp: (() -> Void)?
+        var onTouch: (() -> Void)?
         var verticalOnly = true
         init(onPan: @escaping (CGPoint, Phase) -> Void) { self.onPan = onPan }
 
@@ -117,5 +152,14 @@ struct RemoteTouchSurface: UIViewRepresentable {
         @objc func stepLeft()  { onStep?(-1) }
         @objc func stepRight() { onStep?(1) }
         @objc func select()    { onSelect?() }
+        @objc func up()        { onUp?() }
+
+        /// The up press and the touch-down run alongside a swipe in progress:
+        /// a press outranks it, and a touch only reports and steps aside.
+        func gestureRecognizer(_ g: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            g is TouchDownRecognizer || other is TouchDownRecognizer
+                || (g as? UITapGestureRecognizer)?.allowedPressTypes.contains(NSNumber(value: UIPress.PressType.upArrow.rawValue)) == true
+        }
     }
 }
