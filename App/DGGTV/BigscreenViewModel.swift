@@ -556,8 +556,13 @@ final class BigscreenViewModel {
     var player: AVPlayer { players[active] }
     private var standby: AVPlayer { players[1 - active] }
     /// One beside each AVPlayer, for AV1 streams this TV can't decode in
-    /// hardware. Each follows its AVPlayer's mute switch.
+    /// hardware. Each follows its AVPlayer's mute switch. Decoding in software
+    /// takes much of the TV's processor, so only one ever runs, only while the
+    /// stream is being watched, and nothing plays alongside it: no preview
+    /// behind Home, and no old stream kept up while it starts.
     @ObservationIgnored let av1Players = [AV1Player(), AV1Player()]
+    /// An AV1 stream picked on Home, not previewed. Selecting it loads it.
+    private var heldAV1: EmbedRef?
 
     /// Empties a slot, whichever player was using it.
     private func empty(_ index: Int) {
@@ -1466,7 +1471,7 @@ final class BigscreenViewModel {
     /// Picked but not on screen yet: the old stream keeps playing until the new
     /// one has a picture, which for a stream that's down can take minutes.
     var switching: Bool {
-        guard let selected, selected.youTubeAppURL == nil, playerError == nil else { return false }
+        guard let selected, selected.youTubeAppURL == nil, playerError == nil, heldAV1 == nil else { return false }
         return selected != shown || reloading
     }
     private var wantsMuted = false
@@ -1509,7 +1514,7 @@ final class BigscreenViewModel {
         wantsMuted = false
         // One that failed is opened again: left on Home, its own retry stops,
         // so picking it used to bring back the same error with nothing trying.
-        guard ref == selected, playerError == nil else {
+        guard ref == selected, playerError == nil, heldAV1 != ref else {
             load(ref, quality: Self.fullBitRate)
             return
         }
@@ -1529,7 +1534,7 @@ final class BigscreenViewModel {
     /// Menu from the player.
     func leavePlayer() {
         lastWatched = selected
-        guard previewOnHome else {
+        guard previewOnHome, !av1Players[active].isPlaying else {
             stopPlayback()
             return
         }
@@ -1580,6 +1585,7 @@ final class BigscreenViewModel {
     private func load(_ ref: EmbedRef, quality: Double) {
         selected = ref
         playerError = nil
+        heldAV1 = nil
         cancelRetry()
         wantsQuality = quality
         loadID += 1
@@ -1588,6 +1594,11 @@ final class BigscreenViewModel {
         let nextIndex = 1 - active
         let next = standby
         empty(nextIndex)
+        // A software-decoded stream doesn't stay up while the next one loads.
+        if av1Players[active].isPlaying {
+            av1Players[active].stop()
+            updatePlaying()
+        }
         displayReady[nextIndex] = false
 
         guard ref.youTubeAppURL == nil else {
@@ -1622,6 +1633,12 @@ final class BigscreenViewModel {
                    await StreamFormat.isAV1(master: url) {
                     guard id == loadID else { return }
                     liveLoaders[nextIndex] = nil
+                    guard quality != Self.previewBitRate else {
+                        // On Home: no preview, just the list's own backdrop.
+                        clearPicture()
+                        heldAV1 = ref
+                        return
+                    }
                     await playAV1(ref, url: url, slot: nextIndex, id: id)
                     return
                 }
@@ -1718,6 +1735,9 @@ final class BigscreenViewModel {
     /// An AV1 stream, decoded in software. See `AV1Player`.
     private func playAV1(_ ref: EmbedRef, url: URL, slot: Int, id: Int) async {
         let av1 = av1Players[slot]
+        // What's on screen goes first, so nothing else is decoding meanwhile.
+        empty(1 - slot)
+        updatePlaying()
         players[slot].isMuted = true
         av1.play(master: url) { [weak self] in self?.av1Dropped(slot: slot) }
         let deadline = Date().addingTimeInterval(15)

@@ -1,10 +1,12 @@
-// A small layer over dav1d for Swift: send/receive in one call each, and a
-// copy of a decoded picture straight into the two-plane layout CoreVideo uses.
+// A small layer over dav1d for Swift: send/receive in one call each, with
+// pictures decoded straight into CVPixelBuffers where CoreVideo has a matching
+// layout, and copied into one where it doesn't.
 #ifndef DAV1D_GLUE_H
 #define DAV1D_GLUE_H
 
 #include <stddef.h>
 #include <stdint.h>
+#include <CoreVideo/CoreVideo.h>
 #include "dav1d/dav1d.h"
 
 typedef struct DGGAV1 DGGAV1;
@@ -18,10 +20,16 @@ typedef struct {
     int64_t timestamp;
     int64_t duration;
     int primaries, transfer, matrix, fullRange;
+    /// The picture was decoded straight into a CVPixelBuffer: take it with
+    /// `dgg_av1_take_buffer`, no copy needed.
+    int zeroCopy;
 } DGGAV1Frame;
 
-/// threads 0 lets dav1d pick from the core count.
-DGGAV1 *dgg_av1_open(int threads);
+/// threads 0 lets dav1d pick from the core count; frameDelay 0 lets it pick
+/// how many frames to decode at once. With zeroCopy, 8-bit 4:2:0 pictures are
+/// decoded straight into CVPixelBuffers (three-plane, from a pool); anything
+/// else goes into plain memory, to be copied out.
+DGGAV1 *dgg_av1_open(int threads, int frameDelay, int zeroCopy);
 void dgg_av1_close(DGGAV1 *ctx);
 /// Drops everything in flight, for a jump in the stream.
 void dgg_av1_flush(DGGAV1 *ctx);
@@ -37,6 +45,8 @@ int dgg_av1_next(DGGAV1 *ctx, DGGAV1Frame *out);
 void dgg_av1_copy_nv12(DGGAV1 *ctx, uint8_t *y, ptrdiff_t yStride, uint8_t *uv, ptrdiff_t uvStride);
 /// The same for 10-bit, into P010 (16-bit words, value in the top 10 bits).
 void dgg_av1_copy_p010(DGGAV1 *ctx, uint8_t *y, ptrdiff_t yStride, uint8_t *uv, ptrdiff_t uvStride);
+/// For a `zeroCopy` picture: its buffer, retained, and the picture let go.
+CVPixelBufferRef dgg_av1_take_buffer(DGGAV1 *ctx) CF_RETURNS_RETAINED;
 /// Lets go of the picture without copying it.
 void dgg_av1_drop(DGGAV1 *ctx);
 

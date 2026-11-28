@@ -34,7 +34,9 @@ final class AV1Player: @unchecked Sendable {
     private var generation: Int { lock.withLock { _generation } }
 
     /// How far ahead to decode, and how much downloaded video a stall waits for.
-    private static let decodeAhead = 0.3
+    /// 0.4s is 24 pictures at 60 fps, enough to ride out a slow frame on the
+    /// TV's efficiency cores, at about 3 MB a picture.
+    private static let decodeAhead = 0.4
     private static let refill = 1.5
 
     // Everything below belongs to `work`.

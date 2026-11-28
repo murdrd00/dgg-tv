@@ -15,13 +15,26 @@ final class AV1Decoder {
 
     enum DecodeError: Error { case open, decode(Int32), unsupported(String) }
 
+    /// Decode straight into the three-plane pixel buffers the display shows,
+    /// saving a 3 MB copy per picture (about 3 ms each on an M2, more on an
+    /// A12). Shown fine in the simulator. If a real TV shows sound but no
+    /// picture, set this false: pictures are then copied into the two-plane
+    /// layout every Apple display path takes.
+    static let zeroCopy = true
+
     private let ctx: OpaquePointer
     private var pool: CVPixelBufferPool?
     private var poolKey: (Int, Int, OSType) = (0, 0, 0)
 
-    init(threads: Int = 0) throws {
-        // 0: as many threads as the TV has cores.
-        guard let ctx = dgg_av1_open(Int32(threads)) else { throw DecodeError.open }
+    /// One thread per core: on an A12, 2 fast and 4 efficiency cores. dav1d
+    /// shares them between frames and the tiles inside each frame; the frame
+    /// delay is how many frames it may have on the go at once, which is what
+    /// keeps the slower cores busy (dav1d's own pick for 6 threads is 3).
+    init(threads: Int = ProcessInfo.processInfo.activeProcessorCount, frameDelay: Int = 0,
+         zeroCopy: Bool = AV1Decoder.zeroCopy) throws {
+        guard let ctx = dgg_av1_open(Int32(threads), Int32(frameDelay), zeroCopy ? 1 : 0) else {
+            throw DecodeError.open
+        }
         self.ctx = ctx
     }
 
@@ -44,6 +57,12 @@ final class AV1Decoder {
         let r = dgg_av1_next(ctx, &f)
         if r < 0 { throw DecodeError.decode(r) }
         guard r == 1 else { return nil }
+        // 8-bit 4:2:0, which is what streams send: decoded straight into a
+        // pixel buffer the display can show, so nothing to copy.
+        if f.zeroCopy != 0, let buffer = dgg_av1_take_buffer(ctx) {
+            tagColour(buffer, f)
+            return Picture(buffer: buffer, time: f.timestamp, duration: f.duration)
+        }
         guard f.layout == 1, f.bitDepth == 8 || f.bitDepth == 10 else {
             dgg_av1_drop(ctx)
             throw DecodeError.unsupported("layout \(f.layout), \(f.bitDepth)-bit")
@@ -108,4 +127,5 @@ final class AV1Decoder {
         }
     }
 }
+
 
