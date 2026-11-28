@@ -113,7 +113,8 @@ struct HomeView: View {
         // the gear's round end is concentric with the panel's corner.
         // Measured on screen: the button draws 2pt inside its frame at the top
         // and 0.5pt outside it at the side, so these make up the difference.
-        .padding(.leading, 44)
+        // The title starts where the thumbnails below it do.
+        .padding(.leading, 25)
         .padding(.trailing, BigscreenView.panelInset + 0.5)
         .padding(.top, BigscreenView.panelInset - 2)
         .padding(.bottom, 6)

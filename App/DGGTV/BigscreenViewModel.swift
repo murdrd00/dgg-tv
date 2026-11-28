@@ -410,16 +410,27 @@ final class BigscreenViewModel {
 
     /// True when a line is about something other than what you're watching.
     func isOffTopic(_ item: ChatItem) -> Bool {
-        // With one embed up there's nothing else to tell apart, so chat
-        // shows as normal whatever the setting.
-        guard darkensOtherEmbeds, isWatching, embeds.count > 1, let sel = selected else { return false }
+        guard darkensOtherEmbeds, isWatching, let sel = selected else { return false }
+        // With one thing on there's nothing else to tell apart, so chat shows
+        // as normal whatever the setting. Destiny's own streams (Kick, YouTube)
+        // are one thing: people on any of them are watching the same stream.
+        guard Set(embeds.map { topic($0.ref) }).count > 1 else { return false }
+        let mine = topic(sel)
         // Someone watching nothing in chat is nearly always watching the main
         // embed somewhere else (a TV, another tab), so they count as on it.
-        let top = embeds.max { $0.viewers < $1.viewers }?.ref
+        let top = embeds.max { $0.viewers < $1.viewers }.map { topic($0.ref) }
         switch item {
-        case .message(let d):          return (d.line.watching?.embed ?? top) != sel
-        case .combo(_, _, _, let on):  return !on.contains(sel) && !(on.isEmpty && top == sel)
+        case .message(let d):
+            return (d.line.watching?.embed.map(topic) ?? top) != mine
+        case .combo(_, _, _, let on):
+            return !on.contains { topic($0) == mine } && !(on.isEmpty && top == mine)
         }
+    }
+
+    /// What an embed shows, for telling chat apart: Destiny's live streams
+    /// all count as one, anything else as itself.
+    private func topic(_ ref: EmbedRef) -> String {
+        destinyLiveTokens?.contains(ref.token) == true ? "destiny" : ref.token
     }
 
     /// A message that is EXACTLY one emote can start or extend a combo.

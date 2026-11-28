@@ -244,6 +244,13 @@ enum ChatText {
         return p
     }
 
+    /// What the pinned line height adds over the font's own. Text sits at the
+    /// bottom of its line, so all of it lands above the first line: unseen
+    /// between chat rows, but in a card it made the top margin the bigger one.
+    static var extraAbove: CGFloat {
+        max(0, (size * 1.62).rounded() - font.lineHeight)
+    }
+
     /// Heights in the stylesheet assume about 30px emotes.
     static var emoteScale: CGFloat { emoteHeight / 30 }
 

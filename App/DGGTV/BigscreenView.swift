@@ -334,6 +334,14 @@ struct BigscreenView: View {
             vm.start()
             vm.refreshLiveness()
             #if DEBUG
+            // Dev hook: straight into a stream, as a Top Shelf link would.
+            if let token = ProcessInfo.processInfo.environment["DGGTV_WATCH"],
+               let ref = EmbedRef.scan(token).first {
+                vm.isWatching = true
+                vm.select(ref)
+                watching = true
+                booting = false
+            }
             if let kind = ProcessInfo.processInfo.environment["DGGTV_TEST_POLL"] {
                 Task {
                     try? await Task.sleep(for: .seconds(8))
@@ -1108,8 +1116,15 @@ struct PollCard: View {
     }
 
     private func header(_ poll: ChatPoll) -> some View {
-        HStack {
+        HStack(spacing: 0) {
             Text(poll.weighted ? "Sub-weighted poll" : poll.hidden ? "Hidden poll" : "Poll")
+            // Counts up as votes come in, so a share reads as a number of people.
+            if !poll.ended {
+                Text(" · \(poll.votes.formatted()) vote\(poll.votes == 1 ? "" : "s")")
+                    .monospacedDigit()
+                    .contentTransition(.numericText(value: Double(poll.votes)))
+                    .animation(.snappy, value: poll.votes)
+            }
             Spacer(minLength: 0)
             if poll.ended {
                 Text("Ended")
@@ -1240,7 +1255,11 @@ struct ChatRailView: View {
                 hiddenPinButton
             }
         }
-        .padding(.bottom, 14)
+        // Measured on screen: the caption draws 6pt inside its line at the
+        // top and 4pt at the bottom. These make the gap above it match chat's
+        // side margin, and the one below match the gap between cards.
+        .padding(.top, -6)
+        .padding(.bottom, 8)
     }
 
     var body: some View {
@@ -1325,6 +1344,11 @@ struct ChatRailView: View {
 
     private var pinFocused: Bool { vm.railActive && vm.railFocus == .pin }
 
+    private var pinExtraAbove: CGFloat {
+        ChatText.size = vm.chatFontSize
+        return ChatText.extraAbove
+    }
+
     private func pinMark(_ focused: Bool) -> some View {
         Image(systemName: "pin.fill")
             .font(.system(size: vm.chatFontSize * 0.65))
@@ -1352,6 +1376,8 @@ struct ChatRailView: View {
             .frame(maxHeight: vm.chatFontSize * 6.5, alignment: .top)
             .fixedSize(horizontal: false, vertical: true)
             .clipped()
+            // Same margin above the text as below it.
+            .padding(.top, -pinExtraAbove)
             .frame(maxWidth: .infinity, alignment: .leading)
             .overlay(alignment: .topTrailing) { pinMark(pinFocused) }
             .chatCard(focused: pinFocused)
