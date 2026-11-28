@@ -416,14 +416,17 @@ final class BigscreenViewModel {
         // are one thing: people on any of them are watching the same stream.
         guard Set(embeds.map { topic($0.ref) }).count > 1 else { return false }
         let mine = topic(sel)
-        // Someone watching nothing in chat is nearly always watching the main
-        // embed somewhere else (a TV, another tab), so they count as on it.
-        let top = embeds.max { $0.viewers < $1.viewers }.map { topic($0.ref) }
+        // Someone watching nothing in chat is nearly always watching somewhere
+        // else (a TV, another tab): Destiny while he's live, otherwise the
+        // main embed. They're greyed only if you're watching something else.
+        let destinyOn = !(destinyLiveTokens?.isEmpty ?? true)
+        let nothing = destinyOn ? "destiny" : embeds.max { $0.viewers < $1.viewers }.map { topic($0.ref) }
         switch item {
         case .message(let d):
-            return (d.line.watching?.embed.map(topic) ?? top) != mine
+            return (d.line.watching?.embed.map(topic) ?? nothing) != mine
         case .combo(_, _, _, let on):
-            return !on.contains { topic($0) == mine } && !(on.isEmpty && top == mine)
+            if on.isEmpty { return nothing != mine }
+            return !on.contains { topic($0) == mine }
         }
     }
 
