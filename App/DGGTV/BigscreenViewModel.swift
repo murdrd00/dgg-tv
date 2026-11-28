@@ -1293,7 +1293,10 @@ final class BigscreenViewModel {
         stallObservers.append(nc.addObserver(
             forName: AVPlayerItem.playbackStalledNotification,
             object: item, queue: .main) { [weak self] _ in
-                Task { @MainActor in self?.stalls += 1 }
+                Task { @MainActor in
+                    self?.stalls += 1
+                    self?.stalledAtBest(item)
+                }
             })
         stallObservers.append(nc.addObserver(
             forName: AVPlayerItem.failedToPlayToEndTimeNotification,
@@ -1301,6 +1304,21 @@ final class BigscreenViewModel {
                 Task { @MainActor in self?.streamDropped(item) }
             })
     }
+
+    /// Kick streams are offered only their best quality (see `LiveLoader`). One
+    /// that stalls three times in two minutes gets every quality back, so a
+    /// connection that really can't keep up drops to a lower one.
+    private func stalledAtBest(_ item: AVPlayerItem) {
+        guard item === player.currentItem, let ref = selected, ref == shown,
+              liveLoaders[active] != nil, !allQualities.contains(ref.token) else { return }
+        bestStalls = bestStalls.filter { Date().timeIntervalSince($0) < 120 } + [Date()]
+        guard bestStalls.count >= 3 else { return }
+        bestStalls = []
+        allQualities.insert(ref.token)
+        load(ref, quality: wantsQuality)
+    }
+    private var bestStalls: [Date] = []
+    private var allQualities: Set<String> = []
 
     /// A stream died while on screen, usually a network blip or the source
     /// restarting. The last frame stays up while it reloads, so one drop passes
@@ -1365,6 +1383,10 @@ final class BigscreenViewModel {
     // MARK: - A stream that's down
 
     var errorIsOffline: Bool { playerError == Self.offlineMessage }
+    /// Sent as AV1, which this hardware can't decode. Still retried, in case
+    /// the streamer switches back.
+    var errorIsAV1: Bool { playerError == Self.av1Message }
+    private static let av1Message = "This stream is in AV1, which this Apple TV can't play."
     /// A platform it can't play at all, so trying again won't help.
     var errorIsUnplayable: Bool {
         guard let ref = selected, !ref.playsInApp else { return false }
@@ -1486,6 +1508,11 @@ final class BigscreenViewModel {
         if shown == ref {
             player.isMuted = false
             player.currentItem?.preferredPeakBitRate = peak(wantsQuality, rewritten: liveLoaders[active] != nil)
+            // A Kick preview has every quality; reopen it with only the best,
+            // behind the picture already playing.
+            if let loader = liveLoaders[active], !loader.bestOnly, !allQualities.contains(ref.token) {
+                load(ref, quality: Self.fullBitRate)
+            }
         }
     }
 
@@ -1576,7 +1603,10 @@ final class BigscreenViewModel {
                 // ever fails, this stream goes back to the plain one.
                 let lowLatency = ref.platform == .kick && minimizesLatency
                     && !plainStreams.contains(ref.token)
-                let loader = lowLatency ? LiveLoader() : nil
+                // Previews stay cheap: they can pick any quality.
+                let loader = lowLatency
+                    ? LiveLoader(bestOnly: quality != Self.previewBitRate && !allQualities.contains(ref.token))
+                    : nil
                 liveLoaders[nextIndex] = loader
                 // AngelThump has one quality, so chunks come several at a time
                 // to keep ahead; see `ChunkRelay`. Plain again if that fails.
@@ -1613,7 +1643,11 @@ final class BigscreenViewModel {
                     guard id == loadID else { return }
                 }
                 guard id == loadID else { return }
-                if item.status == .failed, lowLatency || relayed != nil {
+                if item.status == .failed, ref.platform == .angelthump, !StreamFormat.deviceDecodesAV1,
+                   await StreamFormat.isAV1(master: url) {
+                    guard id == loadID else { return }
+                    fail(Self.av1Message)
+                } else if item.status == .failed, lowLatency || relayed != nil {
                     plainStreams.insert(ref.token)
                     load(ref, quality: quality)
                 } else if item.status == .failed {

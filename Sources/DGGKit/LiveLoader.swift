@@ -24,6 +24,17 @@ public final class LiveLoader: NSObject, AVAssetResourceLoaderDelegate, @uncheck
         return URLSession(configuration: c)
     }()
 
+    /// Offer AVPlayer only the best quality. With so little buffered it judged
+    /// the connection slow and settled on 480p-720p over a fast one; the app
+    /// turns this off for a stream that keeps stalling, so a connection that
+    /// really can't keep up still gets the lower ones.
+    public let bestOnly: Bool
+
+    public init(bestOnly: Bool = false) {
+        self.bestOnly = bestOnly
+        super.init()
+    }
+
     /// The asset keeps only a weak reference to this, so the caller must hold it
     /// for as long as the asset plays.
     public func asset(for url: URL) -> AVURLAsset {
@@ -50,7 +61,7 @@ public final class LiveLoader: NSObject, AVAssetResourceLoaderDelegate, @uncheck
                 request.finishLoading(with: error ?? URLError(.badServerResponse))
                 return
             }
-            let out = Data(Self.rewrite(text, base: real).utf8)
+            let out = Data(Self.rewrite(text, base: real, bestOnly: self.bestOnly).utf8)
             request.contentInformationRequest?.contentType = "public.m3u-playlist"
             request.contentInformationRequest?.contentLength = Int64(out.count)
             request.contentInformationRequest?.isByteRangeAccessSupported = false
@@ -67,8 +78,33 @@ public final class LiveLoader: NSObject, AVAssetResourceLoaderDelegate, @uncheck
 
     // MARK: - Playlists
 
-    public static func rewrite(_ text: String, base: URL) -> String {
-        text.contains("#EXT-X-STREAM-INF") ? master(text, base: base) : media(text)
+    public static func rewrite(_ text: String, base: URL, bestOnly: Bool = false) -> String {
+        guard text.contains("#EXT-X-STREAM-INF") else { return media(text) }
+        return master(bestOnly ? best(text) : text, base: base)
+    }
+
+    /// The master playlist with only its highest-bandwidth rendition left.
+    static func best(_ text: String) -> String {
+        var lines = text.components(separatedBy: "\n")
+        var top = -1, topBandwidth = -1.0
+        for (i, line) in lines.enumerated() where line.hasPrefix("#EXT-X-STREAM-INF") {
+            if let r = line.range(of: "BANDWIDTH="),
+               let bw = Double(line[r.upperBound...].prefix { $0.isNumber }), bw > topBandwidth {
+                top = i
+                topBandwidth = bw
+            }
+        }
+        guard top >= 0 else { return text }
+        // Drop every other rendition: its info line and the address after it.
+        var drop = Set<Int>()
+        for (i, line) in lines.enumerated() where line.hasPrefix("#EXT-X-STREAM-INF") && i != top {
+            drop.insert(i)
+            if let next = lines[(i + 1)...].firstIndex(where: { !$0.isEmpty && !$0.hasPrefix("#") }) {
+                drop.insert(next)
+            }
+        }
+        lines = lines.enumerated().filter { !drop.contains($0.offset) }.map(\.element)
+        return lines.joined(separator: "\n")
     }
 
     /// Every rendition has to come back through here too.

@@ -783,6 +783,7 @@ struct BigscreenView: View {
             VStack(spacing: 8) {
                 Text(vm.name(for: ref)).font(.title2.weight(.semibold))
                 Text(vm.errorIsUnplayable ? "Can't play in this app"
+                     : vm.errorIsAV1 ? "Can't play this format"
                      : vm.errorIsOffline ? "Offline" : "Couldn't connect")
                     .font(.title3).foregroundStyle(.white.opacity(0.7))
             }
@@ -794,7 +795,8 @@ struct BigscreenView: View {
                     .foregroundStyle(.white.opacity(0.45))
             }
             Text(vm.errorIsUnplayable ? "\(ref.platform.rawValue.capitalized) only plays in a browser · Swipe for another embed"
-                                      : "Select to check now · Swipe for another embed")
+                 : vm.errorIsAV1 ? "AV1 video needs newer hardware · Swipe for another embed"
+                 : "Select to check now · Swipe for another embed")
                 .font(.callout).foregroundStyle(.white.opacity(0.45))
         }
         .multilineTextAlignment(.center)
