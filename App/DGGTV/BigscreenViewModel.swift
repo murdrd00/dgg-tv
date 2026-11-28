@@ -555,6 +555,15 @@ final class BigscreenViewModel {
     }
     var player: AVPlayer { players[active] }
     private var standby: AVPlayer { players[1 - active] }
+    /// One beside each AVPlayer, for AV1 streams this TV can't decode in
+    /// hardware. Each follows its AVPlayer's mute switch.
+    @ObservationIgnored let av1Players = [AV1Player(), AV1Player()]
+
+    /// Empties a slot, whichever player was using it.
+    private func empty(_ index: Int) {
+        players[index].replaceCurrentItem(with: nil)
+        av1Players[index].stop()
+    }
 
     private static func makePlayer() -> AVPlayer {
         let p = AVPlayer()
@@ -703,7 +712,7 @@ final class BigscreenViewModel {
     private var playingObservers: [NSKeyValueObservation] = []
 
     private func updatePlaying() {
-        isPlaying = player.timeControlStatus == .playing
+        isPlaying = player.timeControlStatus == .playing || av1Players[active].isPlaying
     }
     private let maxLines = 150
 
@@ -975,6 +984,7 @@ final class BigscreenViewModel {
         }
         // Declaring this as playback is what tvOS expects of a video app.
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        zip(av1Players, players).forEach { $0.mirror($1) }
         playingObservers = players.map {
             $0.observe(\.timeControlStatus, options: [.initial, .new]) { [weak self] _, _ in
                 Task { @MainActor in self?.updatePlaying() }
@@ -1474,7 +1484,7 @@ final class BigscreenViewModel {
     private func clearPicture() {
         reloading = false
         loadID += 1
-        players.forEach { $0.replaceCurrentItem(with: nil) }
+        players.indices.forEach(empty)
         streamURL = nil
         shown = nil
         settleLayers()
@@ -1577,7 +1587,7 @@ final class BigscreenViewModel {
         settleLayers()
         let nextIndex = 1 - active
         let next = standby
-        next.replaceCurrentItem(with: nil)
+        empty(nextIndex)
         displayReady[nextIndex] = false
 
         guard ref.youTubeAppURL == nil else {
@@ -1608,6 +1618,13 @@ final class BigscreenViewModel {
                     ? LiveLoader(bestOnly: quality != Self.previewBitRate && !allQualities.contains(ref.token))
                     : nil
                 liveLoaders[nextIndex] = loader
+                if ref.platform == .angelthump, !StreamFormat.deviceDecodesAV1,
+                   await StreamFormat.isAV1(master: url) {
+                    guard id == loadID else { return }
+                    liveLoaders[nextIndex] = nil
+                    await playAV1(ref, url: url, slot: nextIndex, id: id)
+                    return
+                }
                 // AngelThump has one quality, so chunks come several at a time
                 // to keep ahead; see `ChunkRelay`. Plain again if that fails.
                 let relayed = ref.platform == .angelthump && !plainStreams.contains(ref.token)
@@ -1686,7 +1703,7 @@ final class BigscreenViewModel {
             return
         }
         guard isWatching else {
-            standby.replaceCurrentItem(with: nil)
+            empty(1 - active)
             selected = shown
             return
         }
@@ -1697,6 +1714,37 @@ final class BigscreenViewModel {
     }
 
     private var liveLoaders: [LiveLoader?] = [nil, nil]
+
+    /// An AV1 stream, decoded in software. See `AV1Player`.
+    private func playAV1(_ ref: EmbedRef, url: URL, slot: Int, id: Int) async {
+        let av1 = av1Players[slot]
+        players[slot].isMuted = true
+        av1.play(master: url) { [weak self] in self?.av1Dropped(slot: slot) }
+        let deadline = Date().addingTimeInterval(15)
+        while !av1.hasPicture, !av1.failed, Date() < deadline {
+            try? await Task.sleep(for: .milliseconds(100))
+            guard id == loadID else { return }
+        }
+        guard id == loadID else { return }
+        if !av1.hasPicture {
+            av1.stop()
+            fail(av1.failed ? Self.wontPlay : "no picture")
+            return
+        }
+        liveEdge.stop()
+        reveal(ref, url: url, id: id)
+    }
+
+    /// The same as `streamDropped`, for an AV1 stream on screen.
+    private func av1Dropped(slot: Int) {
+        guard slot == active, let ref = selected, ref == shown else { return }
+        guard Date().timeIntervalSince(lastDropRetry) > 30 else {
+            fail(Self.wontPlay)
+            return
+        }
+        lastDropRetry = Date()
+        load(ref, quality: wantsQuality)
+    }
 
     /// AngelThump has one quality, so a slow connection can't drop to a lower
     /// one: the only protection is video already in hand. It keeps about 12s
@@ -1740,6 +1788,7 @@ final class BigscreenViewModel {
     private func reveal(_ ref: EmbedRef, url: URL, id: Int) {
         retryCounts[ref.token] = nil
         let outgoing = player
+        let outgoingIndex = active
         fadingOut = active
         active = 1 - active
         streamURL = url
@@ -1754,7 +1803,7 @@ final class BigscreenViewModel {
             try? await Task.sleep(for: .seconds(0.45))
             // A newer load already owns that player, and has cleared it.
             guard id == loadID else { return }
-            outgoing.replaceCurrentItem(with: nil)
+            empty(outgoingIndex)
             settleLayers()
         }
     }

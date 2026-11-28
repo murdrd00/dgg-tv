@@ -15,6 +15,9 @@ targets:
       - package: DGGKit
         product: DGGKit
       - target: DGGTVTopShelf
+      # Software AV1 for AngelThump, built by Vendor/dav1d/build.sh.
+      - framework: Vendor/Dav1dKit.xcframework
+        embed: false
     info:
       path: App/DGGTV/Info.plist
       properties:

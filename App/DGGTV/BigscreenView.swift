@@ -382,9 +382,13 @@ struct BigscreenView: View {
             ForEach(vm.players.indices, id: \.self) { i in
                 // Only beside pinned chat, where bars inside the stream sit
                 // inside the space chat already took.
-                LivePlayerView(player: vm.players[i], cropsBars: vm.cropsBars && watching && pinned,
-                               onCrop: { crop, shape in withAnimation(.easeInOut(duration: 0.6)) { barCrops[i] = crop; barShapes[i] = shape } }) { ready in
-                    vm.setDisplayReady(ready, player: i)
+                ZStack {
+                    LivePlayerView(player: vm.players[i], cropsBars: vm.cropsBars && watching && pinned,
+                                   onCrop: { crop, shape in withAnimation(.easeInOut(duration: 0.6)) { barCrops[i] = crop; barShapes[i] = shape } }) { ready in
+                        vm.setDisplayReady(ready, player: i)
+                    }
+                    // AV1 on a TV without the hardware for it; see `AV1Player`.
+                    AV1VideoView(player: vm.av1Players[i])
                 }
                 .padding(vm.chatSide == .right ? .trailing : .leading,
                          pinned ? chatWidth : 0)
