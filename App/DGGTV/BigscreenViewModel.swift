@@ -419,14 +419,23 @@ final class BigscreenViewModel {
         // Someone watching nothing in chat is nearly always watching somewhere
         // else (a TV, another tab): Destiny while he's live, otherwise the
         // main embed. They're greyed only if you're watching something else.
+        // A tag for something not in the list (a stream that's ended, a
+        // video no one else is on, an old pick stuck on someone) counts the
+        // same: there's no choosing it here, and it greyed people whatever
+        // you watched.
         let destinyOn = !(destinyLiveTokens?.isEmpty ?? true)
         let nothing = destinyOn ? "destiny" : embeds.max { $0.viewers < $1.viewers }.map { topic($0.ref) }
+        let listed = Set(embeds.map { topic($0.ref) })
+        func on(_ ref: EmbedRef?) -> String? {
+            guard let ref, listed.contains(topic(ref)) else { return nothing }
+            return topic(ref)
+        }
         switch item {
         case .message(let d):
-            return (d.line.watching?.embed.map(topic) ?? nothing) != mine
-        case .combo(_, _, _, let on):
-            if on.isEmpty { return nothing != mine }
-            return !on.contains { topic($0) == mine }
+            return on(d.line.watching?.embed) != mine
+        case .combo(_, _, _, let refs):
+            let topics = refs.isEmpty ? [nothing] : refs.map(on)
+            return !topics.contains(mine)
         }
     }
 
