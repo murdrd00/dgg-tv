@@ -32,6 +32,20 @@ final class AV1Player: @unchecked Sendable {
     private let lock = NSLock()
     private var _generation = 0
     private var generation: Int { lock.withLock { _generation } }
+    /// Changes with each stream, so a watcher can tell a new one started.
+    var stream: Int { generation }
+
+    /// One picture for the black-bar check, kept only when asked for so no
+    /// extra pictures are held: `takeFrame` hands over the last one and asks
+    /// for the next.
+    private var wantsFrame = true
+    private var latestFrame: CVPixelBuffer?
+    func takeFrame() -> CVPixelBuffer? {
+        lock.withLock {
+            defer { latestFrame = nil; wantsFrame = true }
+            return latestFrame
+        }
+    }
 
     /// How far ahead to decode, and how much downloaded video a stall waits for.
     /// 0.4s is 24 pictures at 60 fps, enough to ride out a slow frame on the
@@ -378,6 +392,9 @@ final class AV1Player: @unchecked Sendable {
                 continue
             }
             video.enqueue(b)
+            if lock.withLock({ wantsFrame }), let picture = CMSampleBufferGetImageBuffer(b) {
+                lock.withLock { latestFrame = picture; wantsFrame = false }
+            }
         }
 
         var budget = 6

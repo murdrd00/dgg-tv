@@ -22,6 +22,11 @@ final class BarDetector {
     var onChange: () -> Void = {}
 
     private weak var player: AVPlayer?
+    /// Or, for AV1 played in software, that player's pictures.
+    private weak var av1: AV1Player?
+    private var av1Stream = -1
+    /// The size of the last picture looked at, for placing it.
+    private(set) var frameSize: CGSize = .zero
     private var item: AVPlayerItem?
     private var output: AVPlayerItemVideoOutput?
     private var timer: Timer?
@@ -42,6 +47,38 @@ final class BarDetector {
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.look() }
         }
+    }
+
+    func watch(av1 player: AV1Player?, enabled: Bool) {
+        let player = enabled ? player : nil
+        guard player !== av1 || (player != nil) != (timer != nil) else { return }
+        av1 = player
+        timer?.invalidate()
+        timer = nil
+        detach()
+        set(nil)
+        guard player != nil else { return }
+        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.lookAtAV1() }
+        }
+    }
+
+    private func lookAtAV1() {
+        guard let av1, av1.isPlaying else {
+            if av1?.isPlaying == false, crop != nil { detach(); set(nil) }
+            return
+        }
+        if av1.stream != av1Stream {
+            // A new stream starts full frame and looks again.
+            av1Stream = av1.stream
+            detach()
+            set(nil)
+            _ = av1.takeFrame()
+            return
+        }
+        guard let buffer = av1.takeFrame(), let found = Self.picture(in: buffer) else { return }
+        frameSize = CGSize(width: CVPixelBufferGetWidth(buffer), height: CVPixelBufferGetHeight(buffer))
+        consider(found)
     }
 
     private func detach() {
@@ -74,6 +111,11 @@ final class BarDetector {
         let time = output.itemTime(forHostTime: CACurrentMediaTime())
         guard let buffer = output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil),
               let found = Self.picture(in: buffer) else { return }
+        frameSize = CGSize(width: CVPixelBufferGetWidth(buffer), height: CVPixelBufferGetHeight(buffer))
+        consider(found)
+    }
+
+    private func consider(_ found: CGRect) {
         recent.append(found)
         if recent.count > Self.window { recent.removeFirst() }
         guard recent.count >= Self.firstLooks else { return }
@@ -102,26 +144,40 @@ final class BarDetector {
     nonisolated static func picture(in buffer: CVPixelBuffer) -> CGRect? {
         CVPixelBufferLockBaseAddress(buffer, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
-        guard let base = CVPixelBufferGetBaseAddress(buffer) else { return nil }
         let w = CVPixelBufferGetWidth(buffer), h = CVPixelBufferGetHeight(buffer)
-        let stride = CVPixelBufferGetBytesPerRow(buffer)
         guard w > 32, h > 32 else { return nil }
+        // AVPlayer's pictures come as colour (BGRA). AV1's come as YUV, whose
+        // first plane is brightness alone: a byte a pixel, or two for 10-bit,
+        // where the high byte is the 8-bit equivalent.
+        let planar = CVPixelBufferIsPlanar(buffer)
+        guard let base = planar ? CVPixelBufferGetBaseAddressOfPlane(buffer, 0)
+                                : CVPixelBufferGetBaseAddress(buffer) else { return nil }
+        let stride = planar ? CVPixelBufferGetBytesPerRowOfPlane(buffer, 0) : CVPixelBufferGetBytesPerRow(buffer)
+        let lumaBytes = planar && stride >= w * 2 ? 2 : 1
         let px = base.assumingMemoryBound(to: UInt8.self)
         let step = max(2, min(w, h) / 180)
         func lit(_ x: Int, _ y: Int) -> Bool {
+            if planar {
+                // Black is 16 in video range, so 40 is the same line as below.
+                return px[y * stride + x * lumaBytes + (lumaBytes - 1)] > 40
+            }
             let p = px + y * stride + x * 4
             return max(p[0], p[1], p[2]) > 40
         }
-        // A line counts as picture once a few percent of it is lit.
+        // A line counts as picture once a fifth of it is lit. Streams put text
+        // in the bars (a title, a clock), and at a few percent a line of it
+        // passed for picture; real picture lines run well over half lit. A
+        // dark scene reading as bars is covered by taking the largest picture
+        // of the last minute.
         func rowLit(_ y: Int) -> Bool {
             var n = 0, total = 0
             for x in Swift.stride(from: 0, to: w, by: step) { total += 1; if lit(x, y) { n += 1 } }
-            return n * 50 > total
+            return n * 5 > total
         }
         func colLit(_ x: Int) -> Bool {
             var n = 0, total = 0
             for y in Swift.stride(from: 0, to: h, by: step) { total += 1; if lit(x, y) { n += 1 } }
-            return n * 50 > total
+            return n * 5 > total
         }
         var top = 0, bottom = h - 1, left = 0, right = w - 1
         while top < h / 2, !rowLit(top) { top += step }

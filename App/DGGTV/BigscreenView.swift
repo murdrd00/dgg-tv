@@ -204,7 +204,9 @@ struct BigscreenView: View {
         ZStack {
             stage
             chatLayer
-            if !chatShown { FloatingPoll(vm: vm) }
+            // Under a wide picture the strip is too short, so it floats as
+            // it does with chat hidden.
+            if !chatShown || chatBelow != nil { FloatingPoll(vm: vm) }
             if watching {
                 playerControls
                     .transition(.opacity)
@@ -388,10 +390,12 @@ struct BigscreenView: View {
                         vm.setDisplayReady(ready, player: i)
                     }
                     // AV1 on a TV without the hardware for it; see `AV1Player`.
-                    AV1VideoView(player: vm.av1Players[i])
+                    AV1VideoView(player: vm.av1Players[i], cropsBars: vm.cropsBars && watching && pinned,
+                                  onCrop: { crop, shape in withAnimation(.easeInOut(duration: 0.6)) { barCrops[i] = crop; barShapes[i] = shape } })
                 }
                 .padding(vm.chatSide == .right ? .trailing : .leading,
-                         pinned ? chatWidth : 0)
+                         pinned ? sideChat : 0)
+                .padding(.bottom, chatBelow ?? 0)
                 .ignoresSafeArea()
                 .opacity(vm.fadingOut == i ? 0 : 1)
                 .zIndex(i == vm.top ? 1 : 0)
@@ -406,7 +410,8 @@ struct BigscreenView: View {
                     .scaledToFit()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .padding(vm.chatSide == .right ? .trailing : .leading,
-                             pinned ? chatWidth : 0)
+                             pinned ? sideChat : 0)
+                    .padding(.bottom, chatBelow ?? 0)
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
                     .transition(.opacity)
@@ -448,16 +453,20 @@ struct BigscreenView: View {
     /// out, so it never rebuilds or loses its place.
     private var chatLayer: some View {
         HStack(spacing: 0) {
-            if vm.chatSide == .right { Spacer(minLength: 0) }
+            if vm.chatSide == .right || chatBelow != nil { Spacer(minLength: 0) }
             chatRail
-                .frame(width: chatWidth)
+                .frame(width: chatBelow == nil ? chatWidth : nil)
+                .frame(maxWidth: chatBelow == nil ? nil : .infinity,
+                       maxHeight: .infinity, alignment: .bottom)
+                .frame(height: chatBelow)
                 .background(Color(white: 0.07).opacity(pinned ? 1 : 0))
                 // Inline emote images would otherwise escape the rail and draw
                 // over the video at the same y as their line.
                 .clipShape(.rect(cornerRadius: pinned ? 0 : 28))
                 .glassPanel(cornerRadius: Self.panelRadius, shown: !pinned)
-            if vm.chatSide == .left { Spacer(minLength: 0) }
+            if vm.chatSide == .left, chatBelow == nil { Spacer(minLength: 0) }
         }
+        .frame(maxHeight: .infinity, alignment: .bottom)
         .padding(pinned ? EdgeInsets() : Self.chatInset)
         .ignoresSafeArea()
         .opacity(chatShown ? 1 : 0)
@@ -476,7 +485,7 @@ struct BigscreenView: View {
             VStack {
                 HStack(spacing: 0) {
                     if vm.chatSide == .left && chatVisible {
-                        Spacer().frame(width: chatWidth)
+                        Spacer().frame(width: sideChat)
                     }
                     embedBar
                         .clipShape(.capsule)
@@ -500,7 +509,7 @@ struct BigscreenView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     // In the corner of the picture, not behind chat.
                     .padding(.trailing, chatVisible && vm.chatSide == .right
-                             ? chatWidth + 16 : 0)
+                             ? sideChat + 16 : 0)
                     // Auto-hide leaves exactly as the bar does, so the two
                     // read as one row.
                     .opacity(shown ? 1 : 0)
@@ -674,7 +683,7 @@ struct BigscreenView: View {
     private static let badgeRoom: CGFloat = 150
 
     private var barRoom: CGFloat {
-        1760 - (chatVisible ? chatWidth + 16 : 0) - (badgeInRow ? Self.badgeRoom : 0)
+        1760 - (chatVisible ? sideChat + 16 : 0) - (badgeInRow ? Self.badgeRoom : 0)
     }
 
     /// On a YouTube embed Select means the on-screen button. That button is
@@ -686,6 +695,17 @@ struct BigscreenView: View {
     /// Chat's width as drawn. Beside a cropped picture whose shape is close
     /// to the space left, chat gives or takes the difference so the picture
     /// fills it exactly: no bars and nothing trimmed. Otherwise the setting.
+    /// Beside pinned chat, a picture about 2:1 or wider (scope films) is small:
+    /// it fills the width and chat takes the strip under it instead. Its height,
+    /// or nil for chat beside. Follows the crop, which is already steady.
+    private var chatBelow: CGFloat? {
+        guard pinned, vm.cropsBars, let shape = barShapes[vm.top] ?? nil else { return nil }
+        let room = Self.screen.height - Self.screen.width / shape
+        return room >= 110 ? room : nil
+    }
+    /// What chat takes from the side: none when it's underneath.
+    private var sideChat: CGFloat { chatBelow == nil ? chatWidth : 0 }
+
     private var chatWidth: CGFloat {
         let set = CGFloat(vm.chatWidth)
         guard pinned, vm.cropsBars, let shape = barShapes[vm.top] ?? nil else { return set }
@@ -755,7 +775,8 @@ struct BigscreenView: View {
             .padding(.bottom, 60)
         }
         .padding(vm.chatSide == .right ? .trailing : .leading,
-                 chatVisible ? chatWidth : 0)
+                 chatVisible ? sideChat : 0)
+        .padding(.bottom, chatBelow ?? 0)
         .animation(.snappy, value: vm.hostOffer)
         .allowsHitTesting(false)
     }
@@ -987,7 +1008,9 @@ struct BigscreenView: View {
     /// view, every flush rebuilt the whole screen, Home list included.
     private var chatRail: some View {
         ChatRailView(vm: vm, emotes: emotes, lineCache: lineCache,
-                     autoscroll: autoscroll, scrollTarget: scrollTarget, chatWidth: chatWidth)
+                     autoscroll: autoscroll, scrollTarget: scrollTarget,
+                     chatWidth: chatBelow == nil ? chatWidth : Self.screen.width,
+                     compact: chatBelow != nil)
     }
 }
 
@@ -996,7 +1019,8 @@ struct BigscreenView: View {
 struct PollCard: View {
     var vm: BigscreenViewModel
 
-    /// Polls can run long, and chat still needs the room.
+    /// Every option is shown, whole: cut-off questions and answers left you
+    /// guessing. This many or more gets a note of how many there are.
     private static let shown = 4
 
     var body: some View {
@@ -1005,8 +1029,8 @@ struct PollCard: View {
                 header(poll)
                 Text(poll.question)
                     .font(.system(size: vm.chatFontSize, weight: .semibold))
-                    .lineLimit(3)
-                ForEach(window(poll), id: \.self) { row($0, poll) }
+                    .fixedSize(horizontal: false, vertical: true)
+                ForEach(poll.options.indices, id: \.self) { row($0, poll) }
                 Text(hint(poll))
                     .font(.system(size: vm.chatFontSize * 0.75))
                     .foregroundStyle(.secondary)
@@ -1047,15 +1071,6 @@ struct PollCard: View {
         .foregroundStyle(.secondary)
     }
 
-    /// The options to draw, following the highlight down a long list.
-    private func window(_ poll: ChatPoll) -> [Int] {
-        let count = poll.options.count
-        guard count > Self.shown else { return Array(0..<count) }
-        let anchor = winner(poll) ?? highlighted ?? (poll.myVote > 0 ? poll.myVote - 1 : 0)
-        let first = min(max(anchor - 1, 0), count - Self.shown)
-        return Array(first..<first + Self.shown)
-    }
-
     /// Only while the remote is working chat.
     private var highlighted: Int? { vm.railActive ? vm.pollFocus : nil }
 
@@ -1068,9 +1083,9 @@ struct PollCard: View {
         let focused = highlighted == i
         let share = poll.votes > 0 ? Double(poll.totals[i]) / Double(poll.votes) : 0
         let mine = poll.myVote == i + 1 || vm.sentVote == i + 1
-        return HStack(spacing: 8) {
+        return HStack(alignment: .firstTextBaseline, spacing: 8) {
             if mine { Image(systemName: "checkmark") }
-            Text(poll.options[i]).lineLimit(1)
+            Text(poll.options[i]).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             if !poll.hidden {
                 Text("\(Int((share * 100).rounded()))%").monospacedDigit()
@@ -1158,26 +1173,31 @@ struct ChatRailView: View {
     var scrollTarget: UUID?
     /// As drawn, which can differ from the setting beside a cropped picture.
     var chatWidth: CGFloat
+    /// A short strip under a wide picture: only the latest lines (and a poll).
+    var compact = false
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            ConnectionLabel(vm: vm)
+            if !autoscroll {
+                Spacer(minLength: 0)
+                Text(vm.pendingCount > 0 ? "Paused · \(vm.pendingCount) new" : "Paused")
+                    .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+            }
+            if vm.pinIsHidden {
+                Spacer(minLength: 0)
+                hiddenPinButton
+            }
+        }
+        .padding(.bottom, 14)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
-                ConnectionLabel(vm: vm)
-                if !autoscroll {
-                    Spacer(minLength: 0)
-                    Text(vm.pendingCount > 0 ? "Paused · \(vm.pendingCount) new" : "Paused")
-                        .font(.caption).monospacedDigit().foregroundStyle(.secondary)
-                }
-                if vm.pinIsHidden {
-                    Spacer(minLength: 0)
-                    hiddenPinButton
-                }
-            }
-            .padding(.bottom, 14)
+            if !compact { header }
+            if !compact, let pin = vm.shownPin { pinCard(pin) }
 
-            if let pin = vm.shownPin { pinCard(pin) }
-
-            PollCard(vm: vm)
+            if !compact { PollCard(vm: vm) }
 
             ScrollViewReader { proxy in
                 ScrollView {
@@ -1242,7 +1262,8 @@ struct ChatRailView: View {
                 }
             }
         }
-        .padding(26)
+        .padding(.horizontal, 26)
+        .padding(.vertical, compact ? 12 : 26)
     }
 
     /// Builds one rail row: badges, nick in its flair colour, message with

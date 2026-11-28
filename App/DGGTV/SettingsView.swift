@@ -151,7 +151,7 @@ struct SettingsView: View {
         case .barDelay:        return "How long the embed bar stays up. All the way up is never."
         case .latency:         return "Seconds behind live, top right. Auto-hide follows the embed bar."
         case .minimizeLatency: return "Kick only. Off runs about 15 seconds behind."
-        case .cropBars:        return "With chat pinned, zooms in when a stream has black bars built in, like a 4:3 show sent as widescreen. Chat widens or narrows a little when that lets the picture fit exactly."
+        case .cropBars:        return "With chat pinned, zooms in when a stream has black bars built in, like a 4:3 show sent as widescreen. Chat widens or narrows a little when that lets the picture fit exactly, and moves underneath a wide film."
         case .followHosts:
             return "Switches when the mods host something or Destiny goes live. "
                  + "Ask offers it first."
