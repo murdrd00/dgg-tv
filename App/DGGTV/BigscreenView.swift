@@ -1156,7 +1156,7 @@ private struct ConnectionLabel: View {
 
     var body: some View {
         Circle()
-            .fill(vm.connected ? .green : .orange)
+            .fill(vm.connected ? .green : .red)
             .frame(width: 11, height: 11)
         Text(vm.connected ? "\(vm.viewerCount.formatted()) connected" : vm.link.label)
             .font(.caption).foregroundStyle(.secondary)

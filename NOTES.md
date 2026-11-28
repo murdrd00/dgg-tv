@@ -792,3 +792,9 @@ doesn't do. tvOS has no web view, so Rumble's own embed player can't be used eit
 Picking one shows "Can't play in this app" with no retry countdown, and swiping skips it
 as before. Rumble has an Apple TV app; whether it takes links that open a stream can only
 be read off it once it's installed, as was done for Twitch.
+
+## Chat under wide films
+
+With chat pinned, a picture about 2:1 or wider (scope films, 2.39:1) fills the width and chat takes the strip underneath (`chatBelow` in `BigscreenView`). Polls float on the right, as with chat hidden. The black-bar check needs a fifth of a line lit to call it picture, because ozma puts a title and clock in the bars.
+
+**Idea, not built (user, Nov 28):** at that height chat only needs about half the strip's width. The other half could hold the poll, laid out sideways for a short, wide space (question on the left, options in a row or two columns), instead of floating over the picture. Maybe also the connected count or the pinned message there when no poll is up.

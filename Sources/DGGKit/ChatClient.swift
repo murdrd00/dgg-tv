@@ -12,7 +12,11 @@ public final class ChatClient: NSObject, @unchecked Sendable {
     /// Reconnect if nothing arrives for this long. DGG carries ~400 msg/min,
     /// so prolonged silence means a dead socket, not a quiet room. A socket
     /// can die without the delegate ever firing, which is why this exists.
-    public var silenceTimeout: TimeInterval = 45
+    /// Pings every 5s keep this fresh, so 12s quiet means pings aren't coming
+    /// back either: the connection has gone, even if the socket hasn't said so.
+    /// At 45s with unanswered pings, a dropped connection showed as connected
+    /// for most of a minute.
+    public var silenceTimeout: TimeInterval = 12
 
     /// A destiny.gg Login Key, sent as the `authtoken` cookie. Chat treats a key
     /// it doesn't accept as a guest rather than refusing the connection.
@@ -117,9 +121,19 @@ public final class ChatClient: NSObject, @unchecked Sendable {
         keepAlive?.cancel()
         keepAlive = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 20_000_000_000)
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
                 guard let self, !Task.isCancelled, self.isCurrent(gen) else { return }
-                self.task?.sendPing { _ in }
+                // A websocket ping, not a chat message. Its answer counts as
+                // the connection being alive; a failure means it isn't.
+                self.task?.sendPing { [weak self] error in
+                    guard let self, self.isCurrent(gen) else { return }
+                    if error != nil {
+                        self.teardownSocket()
+                        self.noteDisconnect(reason: "ping failed", gen: gen)
+                    } else {
+                        self.lastActivity = Date()
+                    }
+                }
             }
         }
 
@@ -186,6 +200,10 @@ public final class ChatClient: NSObject, @unchecked Sendable {
         lock.lock()
         // Ignore the death rattle of a socket we already replaced.
         guard gen == generation else { lock.unlock(); return }
+        // And retire this one: its leftover callbacks ("ping failed", "socket
+        // is not connected") each counted as a new disconnect, pushing the
+        // reconnect back every time, so it took several tries to come back.
+        generation += 1
         let wasOpen = opened
         opened = false
         guard running else { lock.unlock(); return }

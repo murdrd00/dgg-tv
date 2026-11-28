@@ -403,7 +403,9 @@ final class BigscreenViewModel {
 
     /// True when a line is about something other than what you're watching.
     func isOffTopic(_ item: ChatItem) -> Bool {
-        guard darkensOtherEmbeds, isWatching, let sel = selected else { return false }
+        // With one embed up there's nothing else to tell apart, so chat
+        // shows as normal whatever the setting.
+        guard darkensOtherEmbeds, isWatching, embeds.count > 1, let sel = selected else { return false }
         switch item {
         case .message(let d):          return d.line.watching?.embed != sel
         case .combo(_, _, _, let on):  return !on.contains(sel)
