@@ -123,8 +123,8 @@ final class BarDetector {
         // that's the widest width and the tallest height.
         let w = recent.map(\.width).max() ?? 1, h = recent.map(\.height).max() ?? 1
         let largest = CGRect(x: (1 - w) / 2, y: (1 - h) / 2, width: w, height: h)
-        // Bars under 3% a side aren't worth zooming for.
-        let next: CGRect? = w > 0.94 && h > 0.94 ? nil : largest
+        // Bars under 2% a side aren't worth zooming for.
+        let next: CGRect? = w > 0.96 && h > 0.96 ? nil : largest
         guard !Self.same(next, crop) else { return }
         // Narrowing waits for a full window of smaller looks; widening doesn't.
         let narrower = Self.area(next) < Self.area(crop)
@@ -188,9 +188,12 @@ final class BarDetector {
         if top >= h / 2 || left >= w / 2 { return nil }
         // Matching pairs, the thinner of each.
         var vBar = min(top, h - 1 - bottom), hBar = min(left, w - 1 - right)
-        // Thin "bars" are usually just a dark edge of the scene.
-        if vBar * 25 < h { vBar = 0 }
-        if hBar * 25 < w { hBar = 0 }
+        // Under 2% is usually just a dark edge of the scene. (Real ones that
+        // thin exist: kiloss sends 60 of 1920 a side, about 3%.) A scene's
+        // dark edge passing for bars is also covered by taking the largest
+        // picture of the last minute.
+        if vBar * 50 < h { vBar = 0 }
+        if hBar * 50 < w { hBar = 0 }
         let rect = CGRect(x: CGFloat(hBar) / CGFloat(w), y: CGFloat(vBar) / CGFloat(h),
                           width: CGFloat(w - 2 * hBar) / CGFloat(w), height: CGFloat(h - 2 * vBar) / CGFloat(h))
         // Very little left means a mostly dark frame, not bars.
