@@ -103,7 +103,11 @@ final class AV1Player: @unchecked Sendable {
             timer = t
         }
         loader = Task.detached(priority: .userInitiated) { [weak self] in
-            await self?.download(master: master, gen: gen)
+            // Through the relay, which fetches each chunk as several pieces on
+            // separate connections. On one connection AngelThump can be barely
+            // faster than the stream, and the download ran dry on the TV.
+            let source = await ChunkRelay.shared.url(for: master) ?? master
+            await self?.download(master: source, gen: gen)
         }
     }
 
