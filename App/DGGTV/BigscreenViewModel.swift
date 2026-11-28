@@ -1551,6 +1551,9 @@ final class BigscreenViewModel {
     }
 
     func resume() {
+        // Nothing plays through the relay while away, so it can be replaced
+        // safely; one left over from before the TV slept may not answer.
+        ChunkRelay.shared.restart()
         guard let ref = selected, shown == nil else { return }
         // Back after a while, a stream that has ended isn't worth an error
         // screen: the list says more about who's on.

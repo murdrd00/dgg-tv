@@ -107,7 +107,15 @@ final class AV1Player: @unchecked Sendable {
             // separate connections. On one connection AngelThump can be barely
             // faster than the stream, and the download ran dry on the TV.
             let source = await ChunkRelay.shared.url(for: master) ?? master
-            await self?.download(master: source, gen: gen)
+            // A relay that's stopped answering gets replaced, and this stream
+            // goes direct rather than waiting on it.
+            if source != master, await Self.get(source) == nil {
+                Self.log.error("relay didn't answer; restarting it and going direct")
+                ChunkRelay.shared.restart()
+                await self?.download(master: master, gen: gen)
+            } else {
+                await self?.download(master: source, gen: gen)
+            }
         }
     }
 
@@ -143,7 +151,7 @@ final class AV1Player: @unchecked Sendable {
     }
 
     private func report(_ why: String, _ gen: Int) {
-        Self.log.error("giving up: \(why)")
+        Self.log.error("giving up: \(why, privacy: .public)")
         DispatchQueue.main.async { [self] in
             guard gen == generation, !failed else { return }
             failed = true

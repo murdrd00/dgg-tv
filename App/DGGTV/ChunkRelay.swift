@@ -45,6 +45,21 @@ final class ChunkRelay: @unchecked Sendable {
         }
     }
 
+    /// A fresh server on a new port. After the TV slept with the app in the
+    /// background, the old one stopped answering without saying so, and an
+    /// AV1 stream (which has no plain fallback) loaded forever. Called when the
+    /// app comes back, and when a stream couldn't reach it.
+    func restart() {
+        lock.lock()
+        let old = listener
+        listener = nil
+        port = nil
+        let someoneWaiting = !waiting.isEmpty
+        lock.unlock()
+        old?.cancel()
+        if someoneWaiting { start() }
+    }
+
     private func finishWaiting(_ port: UInt16?) {
         lock.lock()
         let all = waiting
@@ -60,15 +75,18 @@ final class ChunkRelay: @unchecked Sendable {
         params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
         guard let listener = try? NWListener(using: params) else { finishWaiting(nil); return }
         lock.lock(); self.listener = listener; lock.unlock()
+        let me = ObjectIdentifier(listener)
         listener.stateUpdateHandler = { [weak self, weak listener] state in
             guard let self else { return }
+            // One replaced by `restart` mustn't clear its successor.
+            let current = self.lock.withLock { self.listener.map(ObjectIdentifier.init) == me }
             switch state {
-            case .ready:
+            case .ready where current:
                 self.finishWaiting(listener?.port?.rawValue)
             case .failed, .cancelled:
                 // Next use starts a new one, e.g. after the TV slept.
                 listener?.cancel()
-                self.finishWaiting(nil)
+                if current { self.finishWaiting(nil) }
             default: break
             }
         }
