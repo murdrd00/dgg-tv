@@ -96,15 +96,18 @@ final class LiveEdge {
 
     /// Seconds of buffer to keep. A stream starts where most run smoothly, and
     /// goes lower for as long as it keeps playing without a stall.
-    private static let startingCushion = 3.0
-    private static let lowestCushion = 1.0
+    private static let startingCushion = 4.0
+    private static let lowestCushion = 2.0
     private static let highestCushion = 8.0
     private static let longestFreeze: TimeInterval = 6
+    /// Seconds behind before jumping, and the least time between jumps.
+    private static let worthSkipping = 3.0
+    private static let betweenSkips: TimeInterval = 60
     /// A little over one segment, so the buffer's low point has been seen.
     private static let samples = 5
 
     private struct Learned: Codable {
-        var cushion = 3.0
+        var cushion = 4.0
         /// How long to go without a stall before trying less buffer. Doubles at
         /// each stall, so a stream settles rather than stalling on a schedule.
         var patience: TimeInterval = 120
@@ -224,6 +227,8 @@ final class LiveEdge {
         let known = learned[token]
         self.token = token
         state = known ?? Learned()
+        // Settled lower before the floor went up.
+        if state.cushion < Self.lowestCushion { state.cushion = Self.lowestCushion }
         followed = player
         steadySince = Date()
         lastStall = .distantPast
@@ -263,8 +268,10 @@ final class LiveEdge {
 
                 self.recent = (self.recent + [ahead]).suffix(Self.samples)
                 let gap = (self.recent.min() ?? 0) - self.state.cushion
-                guard self.recent.count == Self.samples, gap > 0.75,
-                      Date().timeIntervalSince(self.lastSkip) > 15 else { continue }
+                // Only a real lag is worth a jump, and not often: skipping
+                // under a second every 15s was more noticeable than the delay.
+                guard self.recent.count == Self.samples, gap > Self.worthSkipping,
+                      Date().timeIntervalSince(self.lastSkip) > Self.betweenSkips else { continue }
                 await self.skip(item, by: gap, on: player)
                 self.lastSkip = Date()
                 self.recent = []
