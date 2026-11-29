@@ -206,9 +206,8 @@ struct BigscreenView: View {
         ZStack {
             stage
             chatLayer
-            // Under a wide picture the strip is too short, so it floats as
-            // it does with chat hidden.
-            if !chatShown || chatBelow != nil { FloatingPoll(vm: vm) }
+            // Under a wide picture it sits at the strip's right instead.
+            if !chatShown { FloatingPoll(vm: vm) }
             if watching {
                 playerControls
                     .transition(.opacity)
@@ -472,7 +471,7 @@ struct BigscreenView: View {
                 .frame(maxWidth: chatBelow == nil ? nil : .infinity,
                        maxHeight: .infinity, alignment: .bottom)
                 .frame(height: chatBelow)
-                .background(Color(white: 0.07).opacity(pinned ? 1 : 0))
+                .background(Color(white: vm.oledChat ? 0 : 0.07).opacity(pinned ? 1 : 0))
                 // Inline emote images would otherwise escape the rail and draw
                 // over the video at the same y as their line.
                 .clipShape(.rect(cornerRadius: pinned ? 0 : 28))
@@ -1037,7 +1036,7 @@ struct BigscreenView: View {
         ChatRailView(vm: vm, emotes: emotes, lineCache: lineCache,
                      autoscroll: autoscroll, scrollTarget: scrollTarget,
                      chatWidth: chatBelow == nil ? chatWidth : Self.screen.width,
-                     compact: chatBelow != nil)
+                     compact: chatBelow != nil, flush: pinned)
     }
 }
 
@@ -1077,6 +1076,9 @@ struct XPostCard: View {
 /// not the chat beneath it.
 struct PollCard: View {
     var vm: BigscreenViewModel
+    /// For the short strip under a wide film: options side by side and the
+    /// hint up in the top line, so it fits the strip's height.
+    var wide = false
 
     /// Every option is shown, whole: cut-off questions and answers left you
     /// guessing. This many or more gets a note of how many there are.
@@ -1088,11 +1090,25 @@ struct PollCard: View {
                 header(poll)
                 Text(poll.question)
                     .font(.system(size: vm.chatFontSize, weight: .semibold))
+                    .lineLimit(wide ? 2 : nil)
                     .fixedSize(horizontal: false, vertical: true)
-                ForEach(poll.options.indices, id: \.self) { row($0, poll) }
-                Text(hint(poll))
-                    .font(.system(size: vm.chatFontSize * 0.75))
-                    .foregroundStyle(.secondary)
+                if wide {
+                    let columns = poll.options.count > 4 ? 3 : 2
+                    Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+                        ForEach(Array(stride(from: 0, to: poll.options.count, by: columns)), id: \.self) { start in
+                            GridRow {
+                                ForEach(start..<min(start + columns, poll.options.count), id: \.self) { row($0, poll) }
+                            }
+                        }
+                    }
+                } else {
+                    ForEach(poll.options.indices, id: \.self) { row($0, poll) }
+                }
+                if !wide, let hint = hint(poll) {
+                    Text(hint)
+                        .font(.system(size: vm.chatFontSize * 0.75))
+                        .foregroundStyle(.secondary)
+                }
                 if !poll.ended { timeLeft(poll) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1118,13 +1134,13 @@ struct PollCard: View {
     private func header(_ poll: ChatPoll) -> some View {
         HStack(spacing: 0) {
             Text(poll.weighted ? "Sub-weighted poll" : poll.hidden ? "Hidden poll" : "Poll")
-            // Counts up as votes come in, so a share reads as a number of people.
-            if !poll.ended {
-                Text(" · \(poll.votes.formatted()) vote\(poll.votes == 1 ? "" : "s")")
-                    .monospacedDigit()
-                    .contentTransition(.numericText(value: Double(poll.votes)))
-                    .animation(.snappy, value: poll.votes)
-            }
+            // Counts up as votes come in, so a share reads as a number of
+            // people, and stays put once it ends.
+            Text(" · \(poll.votes.formatted()) vote\(poll.votes == 1 ? "" : "s")")
+                .monospacedDigit()
+                .contentTransition(.numericText(value: Double(poll.votes)))
+                .animation(.snappy, value: poll.votes)
+            if wide, let hint = hint(poll) { Text(" · " + hint).lineLimit(1) }
             Spacer(minLength: 0)
             if poll.ended {
                 Text("Ended")
@@ -1151,7 +1167,7 @@ struct PollCard: View {
         let mine = poll.myVote == i + 1 || vm.sentVote == i + 1
         return HStack(alignment: .firstTextBaseline, spacing: 8) {
             if mine { Image(systemName: "checkmark") }
-            Text(poll.options[i]).fixedSize(horizontal: false, vertical: true)
+            Text(poll.options[i]).lineLimit(wide ? 1 : nil).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             if !poll.hidden {
                 Text("\(Int((share * 100).rounded()))%").monospacedDigit()
@@ -1176,12 +1192,14 @@ struct PollCard: View {
         .animation(.easeOut(duration: 0.2), value: share)
     }
 
-    private func hint(_ poll: ChatPoll) -> String {
+    /// What to do next. The vote count is in the top line, so nothing once
+    /// there's nothing left to do.
+    private func hint(_ poll: ChatPoll) -> String? {
         let more = poll.options.count > Self.shown ? " · \(poll.options.count) options" : ""
-        if poll.ended { return "\(poll.votes) votes" }
+        if poll.ended { return nil }
         if vm.sentVote != nil { return "Sending vote…" }
         if poll.myVote > 0 { return "You voted" + more }
-        if !poll.canVote { return vm.accountName == nil ? "Sign in to vote" : "\(poll.votes) votes" }
+        if !poll.canVote { return vm.accountName == nil ? "Sign in to vote" : nil }
         if !vm.railActive {
             return "Click \(vm.chatSide == .right ? "right" : "left") to vote" + more
         }
@@ -1241,6 +1259,8 @@ struct ChatRailView: View {
     var chatWidth: CGFloat
     /// A short strip under a wide picture: only the latest lines (and a poll).
     var compact = false
+    /// Against the screen's edge rather than inside a panel.
+    var flush = false
 
     private var header: some View {
         HStack(spacing: 10) {
@@ -1262,11 +1282,69 @@ struct ChatRailView: View {
         .padding(.bottom, 8)
     }
 
+    /// Under a wide film the strip's right end: the connected count, and the
+    /// poll, pin or post when there is one. Chat keeps the rest of the width.
+    private var hasCard: Bool { vm.poll != nil || vm.shownPin != nil || vm.shownXPost != nil }
+    private var sideWidth: CGFloat { compact ? (hasCard ? 760 : 280) : 0 }
+    /// Chat's lines, beside the strip's side panel or not.
+    private var lineWidth: CGFloat { chatWidth - 52 - sideWidth }
+
     var body: some View {
+        HStack(alignment: .bottom, spacing: 0) {
+            chatColumn
+            if compact {
+                sidePanel
+                    .padding(.leading, 26)
+                    .frame(width: sideWidth, alignment: .leading)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.smooth(duration: 0.3), value: sideWidth)
+        .padding(.horizontal, 26)
+        .padding(.top, compact ? 12 : 26)
+        // Text keeps room under itself for letters that dip below the line,
+        // so the same margin read as more at the bottom. Against the screen's
+        // edge it sat noticeably high.
+        .padding(.bottom, compact ? 12 : flush ? 18 : 26)
+    }
+
+    /// Newest at the bottom, beside chat's newest line.
+    private var sidePanel: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Spacer(minLength: 0)
+            if vm.poll != nil {
+                PollCard(vm: vm, wide: true)
+            } else if let pin = vm.shownPin {
+                pinCard(pin, width: sideWidth - 26, lines: 3)
+            } else if let post = vm.shownXPost {
+                XPostCard(post: post, size: vm.chatFontSize)
+            }
+            if !autoscroll {
+                Text(vm.pendingCount > 0 ? "Paused · \(vm.pendingCount) new" : "Paused")
+                    .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                    .padding(.bottom, 6)
+            }
+            HStack(spacing: 10) {
+                ConnectionLabel(vm: vm)
+                if vm.pinIsHidden {
+                    Spacer(minLength: 0)
+                    hiddenPinButton
+                }
+            }
+            // Alone, against the screen's edge like chat's lines on the left.
+            .frame(maxWidth: .infinity, alignment: hasCard ? .leading : .trailing)
+            // The caption draws 4pt inside its line at the bottom.
+            .padding(.bottom, -4)
+        }
+        .frame(maxHeight: .infinity, alignment: .bottom)
+        .clipped()
+    }
+
+    private var chatColumn: some View {
         VStack(alignment: .leading, spacing: 0) {
             if !compact { header }
             if !compact, let post = vm.shownXPost { XPostCard(post: post, size: vm.chatFontSize) }
-            if !compact, let pin = vm.shownPin { pinCard(pin) }
+            if !compact, let pin = vm.shownPin { pinCard(pin, width: chatWidth - 52) }
 
             if !compact { PollCard(vm: vm) }
 
@@ -1287,7 +1365,7 @@ struct ChatRailView: View {
                                             size: vm.chatFontSize) {
                                                 attributed(item)
                                             },
-                                        width: chatWidth - 52)
+                                        width: lineWidth)
                                 }
                             }
                             .opacity(vm.isOffTopic(item) ? 0.32 : 1)
@@ -1308,6 +1386,9 @@ struct ChatRailView: View {
                     proxy.scrollTo(id, anchor: .bottom)
                 }
                 .scrollIndicators(.hidden)
+                // tvOS doesn't clip a scroll view, so lines scrolled past the
+                // top drew on behind the connected count and the cards.
+                .clipped()
                 .overlay {
                     if vm.items.isEmpty {
                         Text(vm.connected ? "Waiting for messages" : "Connecting to chat…")
@@ -1333,14 +1414,10 @@ struct ChatRailView: View {
                 }
             }
         }
-        .padding(.horizontal, 26)
-        .padding(.vertical, compact ? 12 : 26)
     }
 
     /// Builds one rail row: badges, nick in its flair colour, message with
     /// inline emotes — or a combo counter with no usernames at all.
-    /// Chat's text width, less room for the pin mark.
-    private var pinTextWidth: CGFloat { chatWidth - 52 - vm.chatFontSize * 1.6 }
 
     private var pinFocused: Bool { vm.railActive && vm.railFocus == .pin }
 
@@ -1366,14 +1443,16 @@ struct ChatRailView: View {
     /// Drawn like any other line, so its emotes and links work, and the same
     /// width, so its text lines up with chat's. Capped, because a long pin
     /// shouldn't crowd out chat.
-    private func pinCard(_ pin: DisplayLine) -> some View {
+    /// `width` is the card's, of which the pin mark takes a little.
+    private func pinCard(_ pin: DisplayLine, width: CGFloat, lines: CGFloat = 4) -> some View {
         let item = ChatItem.message(pin)
+        let pinTextWidth = width - vm.chatFontSize * 1.6
         return ChatLineLabel(
             attributed: lineCache.string(id: item.id, generation: emotes.generation,
                                          size: vm.chatFontSize) { attributed(item) },
             width: pinTextWidth)
             .frame(width: pinTextWidth)
-            .frame(maxHeight: vm.chatFontSize * 6.5, alignment: .top)
+            .frame(maxHeight: (vm.chatFontSize * 1.62).rounded() * lines, alignment: .top)
             .fixedSize(horizontal: false, vertical: true)
             .clipped()
             // Same margin above the text as below it.

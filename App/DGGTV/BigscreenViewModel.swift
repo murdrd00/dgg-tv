@@ -385,6 +385,11 @@ final class BigscreenViewModel {
     var chatMode: ChatMode = Saved.choice("chatMode", .overlay) {
         didSet { Saved.store(chatMode.rawValue, "chatMode") }
     }
+    /// Pinned chat on pure black rather than dark grey, so an OLED TV turns
+    /// those pixels off.
+    var oledChat: Bool = Saved.value("oledChat", false) {
+        didSet { Saved.store(oledChat, "oledChat") }
+    }
     /// Highlighting a row on Home plays that stream muted behind the list.
     var previewOnHome: Bool = Saved.value("previewOnHome", true) {
         didSet { Saved.store(previewOnHome, "previewOnHome") }

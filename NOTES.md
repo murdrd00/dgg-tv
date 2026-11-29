@@ -795,6 +795,6 @@ be read off it once it's installed, as was done for Twitch.
 
 ## Chat under wide films
 
-With chat pinned, a picture about 2:1 or wider (scope films, 2.39:1) fills the width and chat takes the strip underneath (`chatBelow` in `BigscreenView`). Polls float on the right, as with chat hidden. The black-bar check needs a fifth of a line lit to call it picture, because ozma puts a title and clock in the bars.
+With chat pinned, a picture about 2:1 or wider (scope films, 2.39:1) fills the width and chat takes the strip underneath (`chatBelow` in `BigscreenView`). The black-bar check needs a fifth of a line lit to call it picture, because ozma puts a title and clock in the bars.
 
-**Idea, not built (user, Nov 28):** at that height chat only needs about half the strip's width. The other half could hold the poll, laid out sideways for a short, wide space (question on the left, options in a row or two columns), instead of floating over the picture. Maybe also the connected count or the pinned message there when no poll is up.
+The strip's right end holds the connected count, and when there's one, the poll (options three to a row, hint in its top line), the pin (three lines at most) or Destiny's X post. Chat narrows for them only while they're up (`sidePanel` in `ChatRailView`).

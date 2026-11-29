@@ -11,7 +11,7 @@ struct SettingsView: View {
     var onClose: () -> Void
 
     private enum Field: Hashable {
-        case account, showChat, darkenChat, chatSide, chatMode, chatWidth, fontSize
+        case account, showChat, darkenChat, chatSide, chatMode, oled, chatWidth, fontSize
         case preview, barDelay, latency, minimizeLatency, cropBars, followHosts, about
         case done
     }
@@ -120,6 +120,7 @@ struct SettingsView: View {
         case .darkenChat:  return "Darken other embeds' chat"
         case .chatSide:    return "Chat side"
         case .chatMode:    return "Chat style"
+        case .oled:        return "OLED black"
         case .chatWidth:   return "Chat width"
         case .fontSize:    return "Font size"
         case .preview:     return "Preview on Home"
@@ -145,6 +146,7 @@ struct SettingsView: View {
         case .darkenChat:      return "Dims messages from people watching another embed."
         case .chatSide:        return "Left or right."
         case .chatMode:        return "Overlay sits over the video. Pinned sits beside it."
+        case .oled:            return "Pinned chat on pure black instead of dark grey, so an OLED TV switches those pixels off."
         case .chatWidth:       return "Width of the chat column."
         case .fontSize:        return "Chat text and emote size."
         case .preview:         return "Plays the highlighted embed, muted, behind the list."
@@ -194,6 +196,10 @@ struct SettingsView: View {
                     vm.chatMode = vm.chatMode.next
                 }
                     .focused($focus, equals: .chatMode)
+                if vm.chatMode == .pinned {
+                    SwitchRow(label: "OLED black", isOn: $vm.oledChat)
+                        .focused($focus, equals: .oled)
+                }
                 SliderRow(label: "Width", value: $vm.chatWidth,
                           range: 380...760, step: 20)
                     .focused($focus, equals: .chatWidth)

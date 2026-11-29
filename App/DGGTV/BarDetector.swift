@@ -178,12 +178,24 @@ final class BarDetector {
         // bar (Destiny streaming from a laptop) lights well over a fifth of
         // that edge. Taken as five stretches, three of them solid black. A
         // dark scene is rarely solid black along that much of a line.
-        func isBar(_ points: [(Int, Int)]) -> Bool {
+        func isBar(_ points: [(Int, Int)], mostlyBlack: Bool = false) -> Bool {
             let n = points.count
             guard n > 0 else { return true }
             var litCount = 0
             for (x, y) in points where lit(x, y) { litCount += 1 }
             if litCount * 5 <= n { return true }
+            // Or, for a row, most of it pure black, whatever sits on the rest: captions
+            // over the bottom bar (kiloss's films), with the clock beside
+            // them, light a third of the line or more. Picture is rarely
+            // pure black along most of a line, and when a dark scene is,
+            // the largest picture of the last minute covers it.
+            // Not for columns: down a film's side, its own top and bottom
+            // bars are already a quarter of the way there.
+            if mostlyBlack {
+                var blackCount = 0
+                for (x, y) in points where black(x, y) { blackCount += 1 }
+                if blackCount * 5 >= n * 3 { return true }
+            }
             var solid = 0
             for band in 0..<5 {
                 let part = points[(band * n / 5)..<((band + 1) * n / 5)]
@@ -194,7 +206,7 @@ final class BarDetector {
             return solid >= 3
         }
         func rowBar(_ y: Int) -> Bool {
-            isBar(Swift.stride(from: 0, to: w, by: step).map { ($0, y) })
+            isBar(Swift.stride(from: 0, to: w, by: step).map { ($0, y) }, mostlyBlack: true)
         }
         func colBar(_ x: Int) -> Bool {
             isBar(Swift.stride(from: 0, to: h, by: step).map { (x, $0) })
