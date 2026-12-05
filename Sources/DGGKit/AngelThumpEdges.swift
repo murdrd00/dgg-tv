@@ -37,7 +37,7 @@ public enum AngelThumpEdges {
     /// A playlist's text, or nil if it doesn't come back in time.
     public static func fetch(_ url: URL, timeout: TimeInterval) async -> String? {
         var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
-        req.setValue("DGGTV/0.1", forHTTPHeaderField: "User-Agent")
+        req.setValue(Gleep.userAgent, forHTTPHeaderField: "User-Agent")
         guard let (data, response) = try? await URLSession.shared.data(for: req),
               (response as? HTTPURLResponse)?.statusCode == 200,
               let text = String(data: data, encoding: .utf8), text.hasPrefix("#EXTM3U") else { return nil }

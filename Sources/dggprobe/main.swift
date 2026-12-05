@@ -104,7 +104,7 @@ case "resolve":
         print("RESOLVED  \(s.count > 110 ? String(s.prefix(110)) + "..." : s)")
         // Prove AVPlayer would get real HLS back.
         var req = URLRequest(url: url)
-        req.setValue("DGGTV/0.1", forHTTPHeaderField: "User-Agent")
+        req.setValue(Gleep.userAgent, forHTTPHeaderField: "User-Agent")
         let (data, resp) = try await URLSession.shared.data(for: req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         let body = String(data: data, encoding: .utf8) ?? ""
@@ -171,7 +171,7 @@ case "embeds":
         do {
             let url = try await resolver.resolve(e.ref)
             var req = URLRequest(url: url)
-            req.setValue("DGGTV/0.1", forHTTPHeaderField: "User-Agent")
+            req.setValue(Gleep.userAgent, forHTTPHeaderField: "User-Agent")
             let (d, resp) = try await URLSession.shared.data(for: req)
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
             let txt = String(data: d, encoding: .utf8) ?? ""

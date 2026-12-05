@@ -15,6 +15,9 @@ struct DisplayLine: Identifiable, Hashable {
     let style: FlairStyle
     /// Who sent the message above: some emotes change based on it.
     var previousNick: String?
+    /// An announcement from chat itself, such as a mod removing the hosted
+    /// stream. It has no sender, and shows in its own highlighted box.
+    var broadcast = false
     var id: UUID { line.id }
 }
 
@@ -354,6 +357,13 @@ final class BigscreenViewModel {
     var isWatching = false
     /// Dims lines from people watching something else, as destiny.gg can.
     /// Saved under its old key: 2 meant this, and anything else is off.
+    /// Glorp's settings sync; see `GlorpSync`.
+    let glorp = GlorpSync()
+
+    private func hiddenByGlorp(_ l: ChatLine) -> Bool {
+        glorp.hides(l.text, from: l.nick, me: accountName)
+    }
+
     var darkensOtherEmbeds: Bool = Saved.value("chatFilter", 0) == 2 {
         didSet { Saved.store(darkensOtherEmbeds ? 2 : 0, "chatFilter") }
     }
@@ -415,6 +425,7 @@ final class BigscreenViewModel {
 
     /// True when a line is about something other than what you're watching.
     func isOffTopic(_ item: ChatItem) -> Bool {
+        if case .message(let d) = item, d.broadcast { return false }
         guard darkensOtherEmbeds, isWatching, let sel = selected else { return false }
         // With one thing on there's nothing else to tell apart, so chat shows
         // as normal whatever the setting. Destiny's own streams (Kick, YouTube)
@@ -689,8 +700,62 @@ final class BigscreenViewModel {
     /// Bumped when the app followed a host, so the view can show the bar.
     private(set) var followedHost = 0
 
-    private func hosted(_ ref: EmbedRef?) {
+    /// What the mods are hosting, for primetime mode.
+    private(set) var hostedRef: EmbedRef?
+    /// Primetime mode, set by the mods: the site blocks every embed but the
+    /// hosted one, and so does this app.
+    private(set) var primetime = false
+
+    /// Whether primetime keeps this from playing. With nothing hosted there's
+    /// nothing it's protecting, so nothing is blocked.
+    func blockedByPrimetime(_ ref: EmbedRef?) -> Bool {
+        guard primetime, let ref, let host = hostedRef else { return false }
+        return ref != host
+    }
+
+    #if DEBUG
+    /// Dev hook: `DGGTV_TEST_BROADCAST=<text>` shows an announcement in chat.
+    func runFakeBroadcast(_ text: String) {
+        Task {
+            try? await Task.sleep(for: .seconds(4))
+            await handle(.broadcast(text: text, at: Date()))
+        }
+    }
+
+    /// Dev hook: `DGGTV_TEST_PRIMETIME=#linkers/pizza` turns primetime on with
+    /// that hosted, a few seconds in, after the feed has said what's real.
+    func runFakePrimetime(_ host: EmbedRef) {
+        Task {
+            try? await Task.sleep(for: .seconds(5))
+            hostedRef = host
+            setPrimetime(true)
+        }
+    }
+    #endif
+
+    private func setPrimetime(_ on: Bool) {
+        guard on != primetime else { return }
+        primetime = on
+        primetimeChanged()
+    }
+
+    /// Stops what's now blocked, or starts what no longer is.
+    private func primetimeChanged() {
+        guard let ref = selected else { return }
+        if blockedByPrimetime(ref) {
+            load(ref, quality: wantsQuality)
+        } else if shown == nil, streamURL == nil, ref.playsInApp {
+            load(ref, quality: wantsQuality)
+        }
+    }
+
+    private func hosted(_ ref: EmbedRef?, name: String? = nil) {
         let token = ref?.token
+        if let token, let name, !name.isEmpty, channelNames[token] != name { channelNames[token] = name }
+        if hostedRef != ref {
+            hostedRef = ref
+            primetimeChanged()
+        }
         defer { lastHost = .some(token) }
         guard let previous = lastHost, previous != token, let ref else { return }
         follow(ref, isDestiny: false)
@@ -983,6 +1048,90 @@ final class BigscreenViewModel {
         sentVote = nil
     }
 
+    /// Showing `stagePoster` rather than a real stream.
+    var isStaged: Bool {
+        #if DEBUG
+        stagePoster != nil
+        #else
+        false
+        #endif
+    }
+
+    #if DEBUG
+    /// Dev hook for screenshots: `DGGTV_STAGE=<image>` shows that picture as
+    /// the stream, with sample chat, a pin and a poll, and no connection to
+    /// chat at all, so no real people appear. `DGGTV_STAGE_THUMBS` is three
+    /// image paths for Home's rows, separated by `|`.
+    let stagePoster = ProcessInfo.processInfo.environment["DGGTV_STAGE"].flatMap(UIImage.init(contentsOfFile:))
+
+    private func setUpStage() {
+        let env = ProcessInfo.processInfo.environment
+        let destiny = EmbedRef(platform: .kick, path: "destiny")
+        let refs = [destiny, EmbedRef(platform: .kick, path: "anythingelse"),
+                    EmbedRef(platform: .kick, path: "dggjams")]
+        channelNames = [refs[0].token: "Destiny", refs[1].token: "anythingelse", refs[2].token: "dggJams"]
+        titles = [refs[0].token: "memein' and streamin'",
+                  refs[1].token: "News & Politics - Something Else?",
+                  refs[2].token: "DGG Radio"]
+        let thumbs = (env["DGGTV_STAGE_THUMBS"] ?? "").split(separator: "|").map { URL(fileURLWithPath: String($0)) }
+        for (ref, url) in zip(refs, thumbs) { previews[ref.token] = url }
+        embeds = zip(refs, [69_420, 636, 3]).map { EmbedTracker.Entry(ref: $0, viewers: $1) }
+        selected = destiny
+        link = .live
+        viewerCount = 70_059
+        isPlaying = true
+        Task { @MainActor [weak self] in
+            await FlairCatalog.shared.load()
+            guard let self else { return }
+            self.flairs = await FlairCatalog.shared.snapshot()
+        }
+    }
+
+    /// After emotes load, so they draw.
+    func stageChat() {
+        guard stagePoster != nil else { return }
+        let lines: [(String, [String], String)] = [
+            ("couchpotato", ["flair8"], "just got here DankWave"),
+            ("halfdome", ["flair127", "flair3"], "how is it this smooth"),
+            ("porchlight", ["flair1"], "the big screen is so back"),
+            ("nightowl", ["flair13"], "no web view btw MotherFuckinGame"),
+            ("lurker", ["flair127", "flair13"], "wait this is native?? OOOO"),
+            ("halfdome", ["flair127", "flair3"], "way less delay than the website"),
+            ("sofaking", ["flair13", "subscriber"], ">still using the website"),
+            ("chatter42", [], "who else is on the TV app DankWave"),
+            ("couchpotato", ["flair8"], "polls from the couch DinkDonk"),
+            ("livingroom", ["flair127"], "chat fits so well FISHIES"),
+            ("remotecontrol", ["flair42"], "emotes even animate OOOO"),
+        ]
+        for (nick, features, text) in lines { injectTestLine(text, nick: nick, features: features) }
+        for i in 0..<12 { injectTestLine("AngelThump", nick: "viewer\(i)") }
+        injectTestLine("best seat in the house CINEMA", nick: "sidequest")
+        injectTestLine("watching this on my TV DankWave", nick: "bluecheese", features: ["flair13"])
+        runFakePin("Welcome in, be nice to each other DankWave", nick: "Bot")
+        fakePoll = true
+        let clock = DateFormatter()
+        clock.locale = Locale(identifier: "en_US_POSIX")
+        clock.timeZone = TimeZone(secondsFromGMT: 0)
+        clock.dateFormat = "yyyy-MM-dd'T'HH:mm:ssZ"
+        let now = clock.string(from: Date())
+        let frame = """
+        POLLSTART {"canvote":true,"myvote":0,"nick":"Bot","weighted":false,"hidden":false,\
+        "start":"\(now)","now":"\(now)","time":600000,"question":"Where are you watching?",\
+        "options":["Apple TV","iPhone","The website"],"totals":[9,2,2],"totalvotes":13}
+        """
+        if let event = FrameParser.parse(frame) { Task { await handle(event) } }
+    }
+    #endif
+
+    /// Dev hook: a made-up pin through the real parser, shown on this TV only.
+    func runFakePin(_ text: String, nick: String = "Destiny") {
+        let body = (try? JSONSerialization.data(withJSONObject: [
+            "uuid": "test-pin", "nick": nick, "features": nick == "Destiny" ? ["admin"] : ["bot"],
+            "timestamp": Int64(Date().timeIntervalSince1970 * 1000), "data": text])) ?? Data()
+        guard let event = FrameParser.parse("PIN " + (String(data: body, encoding: .utf8) ?? "")) else { return }
+        Task { await handle(event) }
+    }
+
     /// Dev hook: plays a made-up poll through the real parser. Votes in it go
     /// nowhere. `hidden` runs one whose results stay secret until the end.
     func runFakePoll(hidden: Bool = false) {
@@ -1046,6 +1195,11 @@ final class BigscreenViewModel {
     }
 
     func start() {
+        if !isStaged {
+            glorp.darkens = { [weak self] in self?.darkensOtherEmbeds ?? true }
+            glorp.setDarkens = { [weak self] in self?.darkensOtherEmbeds = $0 }
+            glorp.start()
+        }
         guard pump == nil else { return }
         let key = LoginKey.load()
         client.loginKey = key
@@ -1072,12 +1226,19 @@ final class BigscreenViewModel {
             player.replaceCurrentItem(with: AVPlayerItem(url: u))
             player.play()
         }
+        #if DEBUG
+        if stagePoster != nil {
+            setUpStage()
+            return
+        }
+        #endif
         connectChat()
         feedTask = Task { [weak self, embedFeed] in
             for await update in embedFeed.updates() {
                 switch update {
                 case .embeds(let items): self?.receive(items)
-                case .hosting(let ref): self?.hosted(ref)
+                case .hosting(let ref, let name): self?.hosted(ref, name: name)
+                case .primetime(let on): self?.setPrimetime(on)
                 case .destinyLive(let refs): self?.destinyLive(refs)
                 }
             }
@@ -1101,7 +1262,8 @@ final class BigscreenViewModel {
 
     private func display(_ l: ChatLine) -> DisplayLine {
         DisplayLine(line: l, style: FlairStyle.resolve(features: l.features,
-                                                       catalog: flairs))
+                                                       catalog: flairs,
+                                                       hidden: glorp.hiddenFlairs))
     }
 
     private func append(_ new: [DisplayLine]) {
@@ -1118,7 +1280,7 @@ final class BigscreenViewModel {
     /// destiny.gg folds consecutive single-emote messages — from ANY users —
     /// into one counter line and drops the usernames entirely.
     private func appendOne(_ dl: DisplayLine) {
-        if let token = comboToken(dl.line.text), let last = items.last {
+        if !dl.broadcast, let token = comboToken(dl.line.text), let last = items.last {
             switch last {
             case .combo(let id, let emote, let n, let embeds) where emote == token:
                 items[items.count - 1] = .combo(
@@ -1223,7 +1385,7 @@ final class BigscreenViewModel {
             // already on screen. Replayed lines get new ids, so adding them
             // again rebuilt every row and restarted every emote.
             let seen = Set((lines + pending).map { Self.fingerprint($0.line) })
-            let fresh = old.filter { !seen.contains(Self.fingerprint($0)) }.map(display)
+            let fresh = old.filter { !seen.contains(Self.fingerprint($0)) && !hiddenByGlorp($0) }.map(display)
             // Anything new queues like any other line, so it can't move what's
             // being read. Only an empty chat takes it straight away.
             if lines.isEmpty { append(fresh) } else { pending.append(contentsOf: fresh) }
@@ -1236,7 +1398,7 @@ final class BigscreenViewModel {
             // Traffic means we are live, whatever the delegate reported.
             if link != .live { link = .live }
             tracker.observe(l)
-            pending.append(display(l))
+            if !hiddenByGlorp(l) { pending.append(display(l)) }
 
         case .moderated(let nick, _):
             // Match the web client: a muted/banned user's messages disappear.
@@ -1260,7 +1422,13 @@ final class BigscreenViewModel {
             showXPosts(xPosts.filter { $0.id != post.id } + [post])
         case .xposts(let posts):
             showXPosts(posts)
-        case .broadcast, .unhandled, .protocolError:
+        case .broadcast(let text, let at):
+            guard !text.isEmpty else { break }
+            var line = display(ChatLine(nick: "", features: [], text: text, at: at, watching: nil))
+            line.broadcast = true
+            pending.append(line)
+
+        case .unhandled, .protocolError:
             break
         }
     }
@@ -1277,6 +1445,7 @@ final class BigscreenViewModel {
 
     /// Re-checked periodically; one request per Kick/Twitch embed.
     func refreshLiveness() {
+        if isStaged { return }
         // The site's list already knows, so there's nothing to check.
         guard feedItems == nil, livenessRun == nil else { return }
         let refs = tracker.ranked().map(\.ref)
@@ -1310,6 +1479,7 @@ final class BigscreenViewModel {
 
     private var lastRank = Date.distantPast
     private func refreshEmbeds() {
+        if isStaged { return }
         // Re-ranking on every message would be wasteful at 400/min.
         guard Date().timeIntervalSince(lastRank) > 2 else { return }
         lastRank = Date()
@@ -1657,11 +1827,19 @@ final class BigscreenViewModel {
     /// Loads into the hidden player. What's on screen stays until this is
     /// actually running, and only a failure leaves nothing to show.
     private func load(_ ref: EmbedRef, quality: Double) {
+        #if DEBUG
+        if stagePoster != nil { selected = ref; shown = ref; return }
+        #endif
         selected = ref
         playerError = nil
         heldAV1 = nil
         cancelRetry()
         wantsQuality = quality
+        if blockedByPrimetime(ref) {
+            clearPicture()
+            loadAvatar(ref)
+            return
+        }
         loadID += 1
         let id = loadID
         settleLayers()

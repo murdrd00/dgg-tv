@@ -114,16 +114,16 @@ struct LightBlur: UIViewRepresentable {
     func updateUIView(_ v: Host, context: Context) { v.radius = cornerRadius }
 }
 
+extension EnvironmentValues {
+    /// Pinned chat on pure black: cards drop their grey fill for an outline.
+    @Entry var oledCards = false
+}
+
 extension View {
     /// The card behind a pin or poll. It reaches past its content on each side,
     /// so what's inside keeps the same margins as the chat around it.
     func chatCard(focused: Bool = false) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-        return padding(12)
-            .background(.white.opacity(focused ? 0.2 : 0.1), in: shape)
-            .overlay { if focused { shape.strokeBorder(.white, lineWidth: 3) } }
-            .padding(.horizontal, -12)
-            .padding(.bottom, 12)
+        modifier(ChatCard(focused: focused))
     }
 
     /// The app's one panel surface. Not Liquid Glass: over moving video, two
@@ -323,6 +323,8 @@ struct BigscreenView: View {
         }
         // Scrolled back, new lines wait so what you're reading holds still.
         .onReceive(flush) { _ in if autoscroll { vm.flush() } }
+        // Hiding the pin is done with what's above chat: back to live.
+        .onChange(of: vm.pinIsHidden) { _, hidden in if hidden, !autoscroll { followLiveChat() } }
         .task {
             // Dev hook: the simulator can't send play/pause, so allow opening
             // Settings directly to check focus behaviour.
@@ -341,15 +343,32 @@ struct BigscreenView: View {
                 watching = true
                 booting = false
             }
+            if let text = ProcessInfo.processInfo.environment["DGGTV_TEST_BROADCAST"] {
+                vm.runFakeBroadcast(text)
+            }
+            if let token = ProcessInfo.processInfo.environment["DGGTV_TEST_PRIMETIME"],
+               let host = EmbedRef.scan(token).first {
+                vm.runFakePrimetime(host)
+            }
+            if let text = ProcessInfo.processInfo.environment["DGGTV_TEST_PIN"] {
+                Task {
+                    try? await Task.sleep(for: .seconds(6))
+                    vm.runFakePin(text)
+                }
+            }
             if let kind = ProcessInfo.processInfo.environment["DGGTV_TEST_POLL"] {
                 Task {
-                    try? await Task.sleep(for: .seconds(8))
+                    let at = ProcessInfo.processInfo.environment["DGGTV_TEST_POLL_AT"].flatMap(Double.init) ?? 8
+                    try? await Task.sleep(for: .seconds(at))
                     vm.runFakePoll(hidden: kind == "hidden")
                 }
             }
             #endif
             await emotes.load()
             vm.emotePrefixes = emotes.allPrefixes
+            #if DEBUG
+            vm.stageChat()
+            #endif
             // Dev hook: "nick:message|nick#flair:message", to try specific emotes.
             if let lines = ProcessInfo.processInfo.environment["DGGTV_TEST_LINES"] {
                 // Repeats so they're still on screen in a fast-moving chat.
@@ -379,7 +398,7 @@ struct BigscreenView: View {
     private var chatShown: Bool { watching ? chatVisible : !booting }
     /// Something to look at behind the list, so the gradient can rest.
     private var hasPicture: Bool {
-        vm.streamURL != nil || vm.backdrop != nil
+        vm.streamURL != nil || vm.backdrop != nil || vm.isStaged
     }
     /// Follows what's on screen, not what's selected: a thumbnail stays up, and
     /// stays blurred, while the stream replacing it loads.
@@ -414,6 +433,19 @@ struct BigscreenView: View {
             }
             .ignoresSafeArea()
             .zIndex(1)
+
+            #if DEBUG
+            if let poster = vm.stagePoster {
+                Image(uiImage: poster)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(vm.chatSide == .right ? .trailing : .leading,
+                             pinned ? sideChat : 0)
+                    .ignoresSafeArea()
+                    .zIndex(1.2)
+            }
+            #endif
 
             // Holds the picture still across a skip and dissolves into the new one.
             if let frame = vm.skipFrame {
@@ -472,6 +504,7 @@ struct BigscreenView: View {
                        maxHeight: .infinity, alignment: .bottom)
                 .frame(height: chatBelow)
                 .background(Color(white: vm.oledChat ? 0 : 0.07).opacity(pinned ? 1 : 0))
+                .environment(\.oledCards, pinned && vm.oledChat)
                 // Inline emote images would otherwise escape the rail and draw
                 // over the video at the same y as their line.
                 .clipShape(.rect(cornerRadius: pinned ? 0 : 28))
@@ -491,7 +524,7 @@ struct BigscreenView: View {
     /// never be backed out of from its first screen.
     private var playerControls: some View {
         ZStack {
-            if vm.streamURL == nil || vm.selected?.youTubeAppURL != nil { placeholder }
+            if !vm.isStaged, vm.streamURL == nil || vm.selected?.youTubeAppURL != nil { placeholder }
 
             // Embed switcher — leading-aligned, clipped rather than overflowing.
             VStack {
@@ -752,6 +785,11 @@ struct BigscreenView: View {
     private func selectPressed() {
         if vm.acceptHostOffer() { return }
         if vm.railSelect() { return }
+        if vm.blockedByPrimetime(vm.selected), let host = vm.hostedRef, host.playsInApp {
+            vm.select(host)
+            pokeBar()
+            return
+        }
         if vm.playerError != nil {
             vm.retryStream()
         } else if let url = vm.selected?.youTubeAppURL {
@@ -809,6 +847,49 @@ struct BigscreenView: View {
 
     /// A stream that's offline or won't connect: who it is, what's wrong, and
     /// that it's being looked after, rather than a warning sign.
+    /// As the site shows it: the streamer crossed out, and what's allowed.
+    private func primetimeCard(_ ref: EmbedRef) -> some View {
+        VStack(spacing: 26) {
+            Group {
+                if let avatar = vm.avatars[ref.token] {
+                    Image(uiImage: avatar).resizable().scaledToFill().saturation(0.4)
+                } else {
+                    ZStack {
+                        Color.white.opacity(0.1)
+                        PlatformIcon(platform: ref.platform)
+                            .frame(width: 64, height: 64)
+                            .foregroundStyle(.white.opacity(0.6))
+                    }
+                }
+            }
+            .frame(width: 168, height: 168)
+            .clipShape(.circle)
+            .overlay {
+                Image(systemName: "nosign")
+                    .resizable()
+                    .fontWeight(.semibold)
+                    .foregroundStyle(Self.primetimePink)
+                    .frame(width: 200, height: 200)
+            }
+            .frame(width: 200, height: 200)
+            .animation(.easeOut(duration: 0.3), value: vm.avatars[ref.token] != nil)
+
+            VStack(spacing: 10) {
+                Text("Primetime mode is on").font(.title2.weight(.semibold))
+                Text(vm.hostedRef.map { "Everything but the hosted stream, \(vm.name(for: $0)), is blocked." }
+                     ?? "Everything but the hosted stream is blocked.")
+                    .font(.title3).foregroundStyle(.white.opacity(0.7))
+                    .multilineTextAlignment(.center)
+            }
+            if let host = vm.hostedRef, host.playsInApp {
+                Text("Press Select to watch \(vm.name(for: host))")
+                    .font(.callout).foregroundStyle(.white.opacity(0.6))
+            }
+        }
+    }
+
+    private static let primetimePink = Color(red: 0.86, green: 0.25, blue: 0.47)
+
     private func streamDown(_ ref: EmbedRef) -> some View {
         VStack(spacing: 20) {
             Group {
@@ -861,7 +942,9 @@ struct BigscreenView: View {
 
     private var placeholder: some View {
         VStack(spacing: 18) {
-            if let ref = vm.selected, ref.youTubeAppURL != nil {
+            if let ref = vm.selected, vm.blockedByPrimetime(ref) {
+                primetimeCard(ref)
+            } else if let ref = vm.selected, ref.youTubeAppURL != nil {
                 Text(vm.name(for: ref)).font(.title2.weight(.semibold))
                     .shadow(color: .black.opacity(0.7), radius: 6)
                 Text(youTubeFailed
@@ -1086,7 +1169,7 @@ struct PollCard: View {
 
     var body: some View {
         if let poll = vm.poll {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: wide ? 8 : 10) {
                 header(poll)
                 Text(poll.question)
                     .font(.system(size: vm.chatFontSize, weight: .semibold))
@@ -1094,7 +1177,7 @@ struct PollCard: View {
                     .fixedSize(horizontal: false, vertical: true)
                 if wide {
                     let columns = poll.options.count > 4 ? 3 : 2
-                    Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+                    Grid(horizontalSpacing: 8, verticalSpacing: 6) {
                         ForEach(Array(stride(from: 0, to: poll.options.count, by: columns)), id: \.self) { start in
                             GridRow {
                                 ForEach(start..<min(start + columns, poll.options.count), id: \.self) { row($0, poll) }
@@ -1176,7 +1259,7 @@ struct PollCard: View {
         .font(.system(size: vm.chatFontSize * 0.9, weight: winner(poll) == i ? .bold : .regular))
         .foregroundStyle(focused ? .black : .white)
         .padding(.horizontal, 12)
-        .padding(.vertical, 7)
+        .padding(.vertical, wide ? 5 : 7)
         .background {
             GeometryReader { box in
                 ZStack(alignment: .leading) {
@@ -1230,6 +1313,24 @@ struct FloatingPoll: View {
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .animation(.smooth(duration: 0.3), value: vm.poll != nil)
+    }
+}
+
+private struct ChatCard: ViewModifier {
+    var focused: Bool
+    @Environment(\.oledCards) private var oled
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        return content
+            .padding(12)
+            .background(.white.opacity(focused ? 0.2 : oled ? 0 : 0.1), in: shape)
+            .overlay {
+                if focused { shape.strokeBorder(.white, lineWidth: 3) }
+                else if oled { shape.strokeBorder(.white.opacity(0.16), lineWidth: 2) }
+            }
+            .padding(.horizontal, -12)
+            .padding(.bottom, 12)
     }
 }
 
@@ -1293,9 +1394,15 @@ struct ChatRailView: View {
         HStack(alignment: .bottom, spacing: 0) {
             chatColumn
             if compact {
+                // The card is laid out at its full width from the start and
+                // revealed as the panel opens, rather than squeezed while it
+                // does. The clip leaves room for the card's own edges.
                 sidePanel
+                    .frame(width: sideWidth - 26, alignment: .trailing)
+                    .padding(.horizontal, 12)
+                    .clipped()
+                    .padding(.horizontal, -12)
                     .padding(.leading, 26)
-                    .frame(width: sideWidth, alignment: .leading)
                     .transition(.opacity)
             }
         }
@@ -1309,35 +1416,37 @@ struct ChatRailView: View {
     }
 
     /// Newest at the bottom, beside chat's newest line.
+    private static let cardWidth: CGFloat = 760 - 26
+
     private var sidePanel: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .trailing, spacing: 0) {
             Spacer(minLength: 0)
-            if vm.poll != nil {
-                PollCard(vm: vm, wide: true)
-            } else if let pin = vm.shownPin {
-                pinCard(pin, width: sideWidth - 26, lines: 3)
-            } else if let post = vm.shownXPost {
-                XPostCard(post: post, size: vm.chatFontSize)
+            Group {
+                if vm.poll != nil {
+                    PollCard(vm: vm, wide: true)
+                } else if let pin = vm.shownPin {
+                    pinCard(pin, width: Self.cardWidth, lines: 3)
+                } else if let post = vm.shownXPost {
+                    XPostCard(post: post, size: vm.chatFontSize)
+                }
             }
+            .frame(width: Self.cardWidth)
+            .transition(.opacity)
             if !autoscroll {
                 Text(vm.pendingCount > 0 ? "Paused · \(vm.pendingCount) new" : "Paused")
                     .font(.caption).monospacedDigit().foregroundStyle(.secondary)
                     .padding(.bottom, 6)
             }
-            HStack(spacing: 10) {
+            // Against the screen's edge, like chat's lines on the left, and
+            // in the same place whether or not a card is up.
+            HStack(spacing: 14) {
+                if vm.pinIsHidden { hiddenPinButton }
                 ConnectionLabel(vm: vm)
-                if vm.pinIsHidden {
-                    Spacer(minLength: 0)
-                    hiddenPinButton
-                }
             }
-            // Alone, against the screen's edge like chat's lines on the left.
-            .frame(maxWidth: .infinity, alignment: hasCard ? .leading : .trailing)
             // The caption draws 4pt inside its line at the bottom.
             .padding(.bottom, -4)
         }
         .frame(maxHeight: .infinity, alignment: .bottom)
-        .clipped()
     }
 
     private var chatColumn: some View {
@@ -1357,6 +1466,8 @@ struct ChatRailView: View {
                                     ComboRow(emote: emote, count: count,
                                              height: vm.chatFontSize,
                                              store: emotes)
+                                } else if case .message(let dl) = item, dl.broadcast {
+                                    broadcastRow(item)
                                 } else {
                                     ChatLineLabel(
                                         attributed: lineCache.string(
@@ -1377,6 +1488,16 @@ struct ChatRailView: View {
                 // Without this, chat sits out of place until the next message.
                 .onGeometryChange(for: CGFloat.self, of: \.size.height) { _, _ in
                     guard autoscroll, let id = vm.items.last?.id else { return }
+                    proxy.scrollTo(id, anchor: .bottom)
+                }
+                // Scrolled at all when the card above went, the position stayed
+                // where it was and left empty space under the newest line.
+                // Never show past the end.
+                .onScrollGeometryChange(for: Bool.self) { g in
+                    g.contentSize.height > g.containerSize.height
+                        && g.contentOffset.y + g.containerSize.height > g.contentSize.height + g.contentInsets.bottom + 2
+                } action: { _, pastEnd in
+                    guard pastEnd, let id = vm.items.last?.id else { return }
                     proxy.scrollTo(id, anchor: .bottom)
                 }
                 .onChange(of: vm.items.last?.id) { _, id in
@@ -1462,6 +1583,32 @@ struct ChatRailView: View {
             .chatCard(focused: pinFocused)
     }
 
+    /// The site's yellow-bordered box for an announcement from chat, with its
+    /// megaphone.
+    private func broadcastRow(_ item: ChatItem) -> some View {
+        let size = vm.chatFontSize
+        let textWidth = lineWidth - size * 2.6 - 24
+        return HStack(alignment: .center, spacing: 12) {
+            ChatLineLabel(
+                attributed: lineCache.string(id: item.id, generation: emotes.generation,
+                                             size: size) { attributed(item) },
+                width: textWidth)
+                .frame(width: textWidth, alignment: .leading)
+                .padding(.top, -pinExtraAbove)
+            Image(systemName: "megaphone")
+                .font(.system(size: size * 0.95))
+                .foregroundStyle(.white.opacity(0.85))
+        }
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .frame(width: lineWidth, alignment: .leading)
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .strokeBorder(Self.broadcastYellow, lineWidth: 3))
+        .padding(.vertical, 4)
+    }
+
+    /// The site's colour for these.
+    private static let broadcastYellow = Color(red: 0.95, green: 0.85, blue: 0.13)
+
     private func attributed(_ item: ChatItem) -> NSAttributedString {
         ChatText.size = vm.chatFontSize
         let out = NSMutableAttributedString()
@@ -1478,7 +1625,9 @@ struct ChatRailView: View {
             let text = action ? String(dl.line.text.dropFirst(4)) : dl.line.text
             let continued = dl.previousNick?.lowercased() == dl.line.nick.lowercased()
 
-            if continued {
+            if dl.broadcast {
+                // No sender: the box says who it's from.
+            } else if continued {
                 out.append(ChatText.plain("> ", UIColor.white.withAlphaComponent(0.35)))
             } else {
                 for url in dl.style.badges {
@@ -1486,6 +1635,10 @@ struct ChatRailView: View {
                         out.append(ChatText.attachment(img, height: 24))
                         out.append(ChatText.plain(" ", .clear))
                     }
+                }
+                // An emoji someone put before this name in Glorp.
+                if let icon = vm.glorp.nameIcons[dl.line.nick.lowercased()] {
+                    out.append(ChatText.plain(icon + " ", .white))
                 }
                 out.append(dl.style.rainbow
                            ? ChatText.rainbowNick(dl.line.nick)

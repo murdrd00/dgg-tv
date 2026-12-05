@@ -29,6 +29,8 @@ public struct StreamResolver: Sendable {
             return try await KickResolver.playbackURL(channel: ref.path)
         case .angelthump where !ref.isVOD:
             return try await AngelThumpResolver.playbackURL(channel: ref.path)
+        case .linkers where !ref.isVOD:
+            return try await LinkersResolver.playbackURL(channel: ref.path)
         default:
             throw ResolveError.unsupported(ref.platform)
         }
@@ -51,6 +53,8 @@ public extension StreamResolver {
                 return StreamStatus(live: true, title: channel.livestream?.session_title)
             case .angelthump:
                 return await AngelThumpResolver.status(channel: ref.path)
+            case .linkers:
+                return await LinkersResolver.status(channel: ref.path)
             case .youtube:
                 switch await YouTubeInfo.lookUp(videoID: ref.path) {
                 case .found(let channel, let title):

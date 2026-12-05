@@ -84,7 +84,7 @@ public final class ChatClient: NSObject, @unchecked Sendable {
 
         var req = URLRequest(url: Self.endpoint)
         req.setValue("https://www.destiny.gg", forHTTPHeaderField: "Origin")
-        req.setValue("DGGTV/0.1 (tvOS client)", forHTTPHeaderField: "User-Agent")
+        req.setValue(Gleep.userAgent, forHTTPHeaderField: "User-Agent")
         if let key = loginKey, !key.isEmpty {
             req.setValue("authtoken=\(key)", forHTTPHeaderField: "Cookie")
         }

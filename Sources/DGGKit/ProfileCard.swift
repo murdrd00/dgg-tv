@@ -31,7 +31,7 @@ public struct ProfileCard: Sendable, Equatable {
 
     public static func load(name: String) async -> ProfileCard? {
         guard let url = page(for: name) else { return nil }
-        var request = URLRequest(url: url)
+        var request = Gleep.request(url)
         request.cachePolicy = .reloadIgnoringLocalCacheData
         guard let (data, response) = try? await URLSession.shared.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }

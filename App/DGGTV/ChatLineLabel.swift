@@ -309,7 +309,7 @@ enum ChatText {
     /// `#kick/name` and the like, which is how embeds get shared in chat. The
     /// same platforms the site turns into links.
     private static let embedLink = try? NSRegularExpression(
-        pattern: "^#(kick|kick-vod|twitch|twitch-vod|twitch-clip|youtube|youtube-live|facebook|rumble|vimeo|angelthump)/[\\w/?=.-]{3,}$")
+        pattern: "^#(kick|kick-vod|twitch|twitch-vod|twitch-clip|youtube|youtube-live|facebook|rumble|vimeo|angelthump|linkers)/[\\w/?=.-]{3,}$")
 
     static func isLink(_ word: String) -> Bool {
         if word.hasPrefix("#") {

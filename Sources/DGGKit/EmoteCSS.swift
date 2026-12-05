@@ -106,7 +106,7 @@ public final class EmoteStyleSheet: @unchecked Sendable {
         guard let i = url.range(of: "/emotes/") else { return nil }
         let folder = String(url[url.startIndex..<i.upperBound])
         guard let css = URL(string: folder + "emotes.css") else { return nil }
-        var request = URLRequest(url: css)
+        var request = Gleep.request(css)
         request.cachePolicy = .reloadIgnoringLocalCacheData
         guard let (data, _) = try? await URLSession.shared.data(for: request) else { return nil }
         let text = String(decoding: data, as: UTF8.self)

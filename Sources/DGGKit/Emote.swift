@@ -45,7 +45,7 @@ public actor EmoteCatalog {
     /// see them otherwise. True if anything changed.
     @discardableResult
     public func refresh() async -> Bool {
-        var request = URLRequest(url: Self.manifest)
+        var request = Gleep.request(Self.manifest)
         request.cachePolicy = .reloadIgnoringLocalCacheData
         guard let (data, _) = try? await URLSession.shared.data(for: request),
               let rows = try? JSONDecoder().decode([Lenient<Emote>].self, from: data)

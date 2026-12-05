@@ -11,7 +11,7 @@ struct SettingsView: View {
     var onClose: () -> Void
 
     private enum Field: Hashable {
-        case account, showChat, darkenChat, chatSide, chatMode, oled, chatWidth, fontSize
+        case account, glorp, showChat, darkenChat, chatSide, chatMode, oled, chatWidth, fontSize
         case preview, barDelay, latency, minimizeLatency, cropBars, followHosts, about
         case done
     }
@@ -24,6 +24,7 @@ struct SettingsView: View {
     @State private var enteringKey = false
     @State private var showingProfile = false
     @State private var keyDraft = ""
+    @State private var glorpMenu = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 70) {
@@ -51,6 +52,24 @@ struct SettingsView: View {
                 enteringKey = true
             }, onClose: { showingProfile = false })
         }
+        .alert("Glorp sync", isPresented: $glorpMenu) {
+            Button("Sync Now") { Task { await vm.glorp.sync() } }
+            Button("Disconnect", role: .destructive) { Task { await vm.glorp.disconnect() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Syncing as \(vm.glorp.nick ?? "").")
+        }
+        #if DEBUG
+        // Dev hook: opens on Glorp sync, already waiting for the phone.
+        .task {
+            guard ProcessInfo.processInfo.environment["DGGTV_GLORP_CONNECT"] != nil else { return }
+            try? await Task.sleep(for: .seconds(1))
+            focus = .glorp
+            vm.glorp.connect()
+        }
+        #endif
+        // Leaving the row stops waiting for the phone.
+        .onChange(of: focus) { _, now in if now != .glorp { vm.glorp.cancelConnect() } }
         .alert("DGG Login Key", isPresented: $enteringKey) {
             SecureField("Login Key", text: $keyDraft)
             Button("Save") {
@@ -82,6 +101,15 @@ struct SettingsView: View {
                     .font(.body)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                if focus == .glorp, let url = vm.glorp.signInURL, let qr = Self.qr(url.absoluteString) {
+                    Image(uiImage: qr)
+                        .interpolation(.none)
+                        .resizable()
+                        .frame(width: 260, height: 260)
+                        .padding(14)
+                        .background(.white, in: .rect(cornerRadius: 16))
+                        .padding(.top, 10)
+                }
                 if focus == .about, let qr = Self.sourceQR {
                     Image(uiImage: qr)
                         .interpolation(.none)
@@ -104,18 +132,37 @@ struct SettingsView: View {
     private static let source = "github.com/murdrd00/dgg-tv"
 
     /// Drawn once: a QR code for the source, since the TV can't open links.
-    private static let sourceQR: UIImage? = {
+    private static let sourceQR: UIImage? = qr("https://" + source)
+
+    private static func qr(_ text: String) -> UIImage? {
         let filter = CIFilter(name: "CIQRCodeGenerator")
-        filter?.setValue(Data(("https://" + source).utf8), forKey: "inputMessage")
+        filter?.setValue(Data(text.utf8), forKey: "inputMessage")
         filter?.setValue("M", forKey: "inputCorrectionLevel")
         guard let image = filter?.outputImage,
               let cg = CIContext().createCGImage(image, from: image.extent) else { return nil }
         return UIImage(cgImage: cg)
-    }()
+    }
+
+    private var glorpValue: String {
+        if let nick = vm.glorp.nick { return nick }
+        return vm.glorp.signInURL != nil ? "Waiting…" : "Off"
+    }
+
+    private var glorpDetail: String {
+        let what = "Name icons, hidden phrases, hidden flairs and other embeds' chat, shared with Glorp, the app and userscript by StrawWaffle. Sync runs on his server, used with his permission."
+        if vm.glorp.signInURL != nil {
+            return "Scan with your phone and sign in on destiny.gg. This finishes by itself."
+        }
+        if vm.glorp.connected {
+            return what + (vm.glorp.status.map { "\n\n" + $0 } ?? "")
+        }
+        return what + " Signs in on destiny.gg with your phone." + (vm.glorp.status.map { "\n\n" + $0 } ?? "")
+    }
 
     private var title: String {
         switch focus {
         case .account:     return vm.hasLoginKey ? "Profile" : "DGG account"
+        case .glorp:       return "Glorp sync"
         case .showChat:    return "Show chat"
         case .darkenChat:  return "Darken other embeds' chat"
         case .chatSide:    return "Chat side"
@@ -142,6 +189,7 @@ struct SettingsView: View {
         case .account:
             return "Sign in with a Login Key from destiny.gg, under Profile then "
                  + "Developer. Used for poll votes only."
+        case .glorp:           return glorpDetail
         case .showChat:        return "Polls still show with chat hidden."
         case .darkenChat:      return "Dims messages from people watching another embed."
         case .chatSide:        return "Left or right."
@@ -159,6 +207,7 @@ struct SettingsView: View {
                  + "Ask offers it first."
         case .about:
             return "Unofficial fan app by murdrd. Version \(version). Scan for the source.\n\n"
+                 + "Glorp sync by StrawWaffle, github.com/StrawWaffle/glorp.\n\n"
                  + "AV1 playback uses dav1d, © 2018-2019 VideoLAN and dav1d authors, BSD 2-Clause licence."
         case .done, nil:       return "Or press Menu."
         }
@@ -182,6 +231,12 @@ struct SettingsView: View {
                     }
                         .focused($focus, equals: .account)
                 }
+                ValueRow(label: "Glorp sync", value: glorpValue) {
+                    if vm.glorp.connected { glorpMenu = true }
+                    else if vm.glorp.signInURL != nil { vm.glorp.cancelConnect() }
+                    else { vm.glorp.connect() }
+                }
+                    .focused($focus, equals: .glorp)
             }
             Section("Chat") {
                 SwitchRow(label: "Show chat", isOn: $chatVisible)

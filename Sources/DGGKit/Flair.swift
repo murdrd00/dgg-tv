@@ -56,7 +56,7 @@ public actor FlairCatalog {
     /// Fetches the list again, past any cached copy. True if anything changed.
     @discardableResult
     public func refresh() async -> Bool {
-        var request = URLRequest(url: Self.manifest)
+        var request = Gleep.request(Self.manifest)
         request.cachePolicy = .reloadIgnoringLocalCacheData
         guard let (data, _) = try? await URLSession.shared.data(for: request),
               let rows = try? JSONDecoder().decode([Lenient<Flair>].self, from: data)
@@ -84,14 +84,16 @@ public struct FlairStyle: Sendable, Hashable {
                                          badges: [], labels: [])
 
     /// Lower `priority` wins, which is how the site ranks them.
+    /// `hidden` names flairs whose icons aren't drawn; their colour still counts.
     public static func resolve(features: [String],
-                               catalog: [String: Flair]) -> FlairStyle {
+                               catalog: [String: Flair],
+                               hidden: Set<String> = []) -> FlairStyle {
         let mine = features.compactMap { catalog[$0] }
             .sorted { $0.priority < $1.priority }
         guard !mine.isEmpty else { return .plain }
 
         let tint = mine.first(where: \.hasColor)
-        let visible = mine.filter { $0.iconURL != nil }
+        let visible = mine.filter { $0.iconURL != nil && !hidden.contains($0.name) }
 
         return FlairStyle(
             colorHex: tint?.color,
