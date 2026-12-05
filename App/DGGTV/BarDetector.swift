@@ -10,8 +10,9 @@ import CoreVideo
 /// next to nothing. Bars are taken as matching pairs, the thinner of each, so
 /// a subtitle in the bottom bar doesn't pull the picture off centre.
 ///
-/// A dark scene can only make the picture look smaller, its own dark edges
-/// passing for bars, never bigger. So the picture used is the largest seen
+/// Only solid black counts as bar, never mere darkness, so a dark scene isn't
+/// cropped into. A scene that really is black at its edges can still make the
+/// picture look smaller, never bigger. So the picture used is the largest seen
 /// in the last minute: a brighter frame widens it at once, and it narrows
 /// only once a whole minute has looked smaller, as when the show itself
 /// changes shape. Without that, a dark scene pumped the zoom, and beside
@@ -19,7 +20,14 @@ import CoreVideo
 @MainActor
 final class BarDetector {
     private(set) var crop: CGRect?
+    /// The current stream has been looked at enough to say: `crop` is its
+    /// answer, bars or none. Until then nil means "not known yet", and the
+    /// layout should hold where it was rather than jump.
+    private(set) var settled = false
     var onChange: () -> Void = {}
+    /// Looks come every half second until the stream has settled, then every
+    /// fourth one counts, the usual two seconds.
+    private var ticks = 0
 
     private weak var player: AVPlayer?
     /// Or, for AV1 played in software, that player's pictures.
@@ -32,7 +40,7 @@ final class BarDetector {
     private var timer: Timer?
     /// The picture found by each recent look, newest last.
     private var recent: [CGRect] = []
-    private static let window = 30   // looks, 2 seconds apart
+    private static let window = 30   // looks, 2 seconds apart once settled
     private static let firstLooks = 3
 
     func watch(_ player: AVPlayer?, enabled: Bool) {
@@ -44,8 +52,11 @@ final class BarDetector {
         detach()
         set(nil)
         guard player != nil else { return }
-        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.look() }
+        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.due() else { return }
+                self.look()
+            }
         }
     }
 
@@ -58,8 +69,11 @@ final class BarDetector {
         detach()
         set(nil)
         guard player != nil else { return }
-        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.lookAtAV1() }
+        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.due() else { return }
+                self.lookAtAV1()
+            }
         }
     }
 
@@ -81,11 +95,17 @@ final class BarDetector {
         consider(found)
     }
 
+    private func due() -> Bool {
+        ticks += 1
+        return !settled || ticks % 4 == 0
+    }
+
     private func detach() {
         if let output, let item { item.remove(output) }
         output = nil
         item = nil
         recent = []
+        settled = false
     }
 
     private func set(_ new: CGRect?) {
@@ -119,12 +139,18 @@ final class BarDetector {
         recent.append(found)
         if recent.count > Self.window { recent.removeFirst() }
         guard recent.count >= Self.firstLooks else { return }
+        let newlySettled = !settled
+        settled = true
         // The largest picture seen lately: both pairs of bars are centred, so
         // that's the widest width and the tallest height.
         let w = recent.map(\.width).max() ?? 1, h = recent.map(\.height).max() ?? 1
         let largest = CGRect(x: (1 - w) / 2, y: (1 - h) / 2, width: w, height: h)
         let next: CGRect? = w > 0.99 && h > 0.99 ? nil : largest
-        guard !Self.same(next, crop) else { return }
+        guard !Self.same(next, crop) else {
+            // No change, but the answer is in: say so once.
+            if newlySettled { onChange() }
+            return
+        }
         // Narrowing waits for a full window of smaller looks; widening doesn't.
         let narrower = Self.area(next) < Self.area(crop)
         if narrower, crop != nil, recent.count < Self.window { return }
@@ -155,47 +181,25 @@ final class BarDetector {
         let lumaBytes = planar && stride >= w * 2 ? 2 : 1
         let px = base.assumingMemoryBound(to: UInt8.self)
         let step = max(2, min(w, h) / 180)
-        func lit(_ x: Int, _ y: Int) -> Bool {
-            if planar {
-                // Black is 16 in video range, so 40 is the same line as below.
-                return px[y * stride + x * lumaBytes + (lumaBytes - 1)] > 40
-            }
-            let p = px + y * stride + x * 4
-            return max(p[0], p[1], p[2]) > 40
-        }
-        // A line counts as picture once a fifth of it is lit. Streams put text
-        // in the bars (a title, a clock), and at a few percent a line of it
-        // passed for picture; real picture lines run well over half lit. A
-        // dark scene reading as bars is covered by taking the largest picture
-        // of the last minute.
+        // Black, not dark: a bar is solid black, and a dark scene isn't, however
+        // dim. Counting merely dark pixels is what cropped into night scenes.
+        // Black is 16 in video range, so 32 allows for the encoder's noise.
         func black(_ x: Int, _ y: Int) -> Bool {
             if planar { return px[y * stride + x * lumaBytes + (lumaBytes - 1)] <= 32 }
             let p = px + y * stride + x * 4
             return max(p[0], p[1], p[2]) <= 24
         }
-        // Or a line is bar if most of it is pure black end to end, even with
-        // something bright over the rest: a webcam laid over the corner of a
-        // bar (Destiny streaming from a laptop) lights well over a fifth of
-        // that edge. Taken as five stretches, three of them solid black. A
-        // dark scene is rarely solid black along that much of a line.
-        func isBar(_ points: [(Int, Int)], mostlyBlack: Bool = false) -> Bool {
+        // A line is bar when most of it is solid black. Most, not all: a title
+        // or a clock in the bar (kiloss's films), or a webcam laid over its
+        // corner (Destiny on a laptop), lights the rest. Or when three of its
+        // five stretches are solid black end to end, for a bar with something
+        // big over one part of it.
+        func isBar(_ points: [(Int, Int)]) -> Bool {
             let n = points.count
             guard n > 0 else { return true }
-            var litCount = 0
-            for (x, y) in points where lit(x, y) { litCount += 1 }
-            if litCount * 5 <= n { return true }
-            // Or, for a row, most of it pure black, whatever sits on the rest: captions
-            // over the bottom bar (kiloss's films), with the clock beside
-            // them, light a third of the line or more. Picture is rarely
-            // pure black along most of a line, and when a dark scene is,
-            // the largest picture of the last minute covers it.
-            // Not for columns: down a film's side, its own top and bottom
-            // bars are already a quarter of the way there.
-            if mostlyBlack {
-                var blackCount = 0
-                for (x, y) in points where black(x, y) { blackCount += 1 }
-                if blackCount * 5 >= n * 3 { return true }
-            }
+            var blackCount = 0
+            for (x, y) in points where black(x, y) { blackCount += 1 }
+            if blackCount * 5 >= n * 3 { return true }
             var solid = 0
             for band in 0..<5 {
                 let part = points[(band * n / 5)..<((band + 1) * n / 5)]
@@ -205,13 +209,15 @@ final class BarDetector {
             }
             return solid >= 3
         }
-        func rowBar(_ y: Int) -> Bool {
-            isBar(Swift.stride(from: 0, to: w, by: step).map { ($0, y) }, mostlyBlack: true)
-        }
-        func colBar(_ x: Int) -> Bool {
-            isBar(Swift.stride(from: 0, to: h, by: step).map { (x, $0) })
-        }
         var top = 0, bottom = h - 1, left = 0, right = w - 1
+        func rowBar(_ y: Int) -> Bool {
+            isBar(Swift.stride(from: 0, to: w, by: step).map { ($0, y) })
+        }
+        // Columns are judged only between the top and bottom bars, or a film's
+        // own top and bottom bars would count toward its sides being black.
+        func colBar(_ x: Int) -> Bool {
+            isBar(Swift.stride(from: top, through: bottom, by: step).map { (x, $0) })
+        }
         while top < h / 2, rowBar(top) { top += step }
         while bottom > h / 2, rowBar(bottom) { bottom -= step }
         while left < w / 2, colBar(left) { left += step }

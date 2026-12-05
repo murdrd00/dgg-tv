@@ -7,12 +7,12 @@ struct AV1VideoView: UIViewRepresentable {
     let player: AV1Player
     /// As `LivePlayerView`: zoom past black bars built into the stream.
     var cropsBars = false
-    var onCrop: (CGRect?, CGFloat?) -> Void = { _, _ in }
+    var onCrop: (CGRect?, CGFloat?, Bool) -> Void = { _, _, _ in }
 
     final class Surface: UIView {
         var hosted: CALayer?
         let bars = BarDetector()
-        var onCrop: (CGRect?, CGFloat?) -> Void = { _, _ in }
+        var onCrop: (CGRect?, CGFloat?, Bool) -> Void = { _, _, _ in }
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -25,7 +25,7 @@ struct AV1VideoView: UIViewRepresentable {
                 if let crop = bars.crop, size.height > 0, crop.height > 0 {
                     shape = (size.width * crop.width) / (size.height * crop.height)
                 }
-                onCrop(bars.crop, shape)
+                onCrop(bars.crop, shape, bars.settled)
             }
         }
         required init?(coder: NSCoder) { fatalError() }

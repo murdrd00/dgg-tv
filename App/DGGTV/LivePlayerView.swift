@@ -12,7 +12,7 @@ struct LivePlayerView: UIViewRepresentable {
     /// Zoom past black bars burned into the stream, like 4:3 sent as 16:9.
     var cropsBars = false
     /// The crop, and the shape of the picture inside it (width / height).
-    var onCrop: (CGRect?, CGFloat?) -> Void = { _, _ in }
+    var onCrop: (CGRect?, CGFloat?, Bool) -> Void = { _, _, _ in }
     /// Whether a frame is actually ready to show. "Playing" can come first,
     /// and swapping to a player at that point shows nothing.
     var onDisplayReady: (Bool) -> Void = { _ in }
@@ -20,7 +20,7 @@ struct LivePlayerView: UIViewRepresentable {
     final class Surface: UIView {
         let playerLayer = AVPlayerLayer()
         var onDisplayReady: (Bool) -> Void = { _ in }
-        var onCrop: (CGRect?, CGFloat?) -> Void = { _, _ in }
+        var onCrop: (CGRect?, CGFloat?, Bool) -> Void = { _, _, _ in }
         private var readyObserver: NSKeyValueObservation?
         let bars = BarDetector()
 
@@ -36,7 +36,7 @@ struct LivePlayerView: UIViewRepresentable {
                    size.height > 0, crop.height > 0 {
                     shape = (size.width * crop.width) / (size.height * crop.height)
                 }
-                onCrop(bars.crop, shape)
+                onCrop(bars.crop, shape, bars.settled)
             }
         }
         required init?(coder: NSCoder) { fatalError() }

@@ -250,6 +250,12 @@ struct BigscreenView: View {
         .onChange(of: watching && vm.isPlaying, initial: true) { _, keepAwake in
             UIApplication.shared.isIdleTimerDisabled = keepAwake
         }
+        // What's on screen changed: follow it if its shape is already known.
+        .onChange(of: vm.top) { _, top in
+            if barSettled[top] { heldShape = barShapes[top] }
+        }
+        // Back on Home: the next stream starts from nothing held over.
+        .onChange(of: watching) { _, on in if !on { heldShape = nil } }
         .onChange(of: vm.backdrop) { old, new in
             guard old != nil, new == nil else { return }
             thumbnailFading = true
@@ -442,12 +448,12 @@ struct BigscreenView: View {
                 // inside the space chat already took.
                 ZStack {
                     LivePlayerView(player: vm.players[i], cropsBars: vm.cropsBars && watching && pinned,
-                                   onCrop: { crop, shape in withAnimation(.easeInOut(duration: 0.6)) { barCrops[i] = crop; barShapes[i] = shape } }) { ready in
+                                   onCrop: { crop, shape, settled in noteCrop(i, crop, shape, settled) }) { ready in
                         vm.setDisplayReady(ready, player: i)
                     }
                     // AV1 on a TV without the hardware for it; see `AV1Player`.
                     AV1VideoView(player: vm.av1Players[i], cropsBars: vm.cropsBars && watching && pinned,
-                                  onCrop: { crop, shape in withAnimation(.easeInOut(duration: 0.6)) { barCrops[i] = crop; barShapes[i] = shape } })
+                                  onCrop: { crop, shape, settled in noteCrop(i, crop, shape, settled) })
                 }
                 .padding(vm.chatSide == .right ? .trailing : .leading,
                          pinned ? sideChat : 0)
@@ -776,6 +782,26 @@ struct BigscreenView: View {
     /// Each player's crop past black bars, so a frame held over a skip matches.
     @State private var barCrops: [CGRect?] = [nil, nil]
     @State private var barShapes: [CGFloat?] = [nil, nil]
+    @State private var barSettled = [false, false]
+    /// The last settled shape of what's on screen. A stream switched to has
+    /// none for its first moments, and taking that as "no bars" threw chat
+    /// from under a wide film to beside it and back, rebuilding it each way.
+    @State private var heldShape: CGFloat?
+
+    private func noteCrop(_ i: Int, _ crop: CGRect?, _ shape: CGFloat?, _ settled: Bool) {
+        withAnimation(.easeInOut(duration: 0.6)) {
+            barCrops[i] = crop
+            barShapes[i] = shape
+            barSettled[i] = settled
+            if settled, i == vm.top { heldShape = shape }
+        }
+    }
+
+    /// The shape the layout follows: the picture on screen once it's known,
+    /// and until then the last one that was.
+    private var layoutShape: CGFloat? {
+        barSettled[vm.top] ? barShapes[vm.top] : heldShape
+    }
 
     /// Chat's width as drawn. Beside a cropped picture whose shape is close
     /// to the space left, chat gives or takes the difference so the picture
@@ -784,7 +810,7 @@ struct BigscreenView: View {
     /// it fills the width and chat takes the strip under it instead. Its height,
     /// or nil for chat beside. Follows the crop, which is already steady.
     private var chatBelow: CGFloat? {
-        guard pinned, vm.cropsBars, let shape = barShapes[vm.top] ?? nil else { return nil }
+        guard pinned, vm.cropsBars, let shape = layoutShape else { return nil }
         let room = Self.screen.height - Self.screen.width / shape
         return room >= 110 ? room : nil
     }
@@ -793,7 +819,7 @@ struct BigscreenView: View {
 
     private var chatWidth: CGFloat {
         let set = CGFloat(vm.chatWidth)
-        guard pinned, vm.cropsBars, let shape = barShapes[vm.top] ?? nil else { return set }
+        guard pinned, vm.cropsBars, let shape = layoutShape else { return set }
         let fitted = Self.screen.width - shape * Self.screen.height
         return abs(fitted - set) <= 160 && fitted >= 320 ? fitted : set
     }
@@ -1509,7 +1535,7 @@ struct ChatRailView: View {
                                     .background { lineMark(item) }
                                 }
                             }
-                            .opacity(vm.isOffTopic(item) ? 0.32 : 1)
+                            .opacity(vm.isOffTopic(item) ? (mentionsMe(item) ? 0.72 : 0.32) : 1)
                             .id(item.id)
                         }
                     }
@@ -1638,6 +1664,13 @@ struct ChatRailView: View {
 
     /// Behind a line that mentions you, and Glorp's highlight for chat from
     /// people watching a stream: a tint with a bar down its left edge.
+    /// A line about you stays readable from someone watching something else:
+    /// a little greyed, rather than dimmed like the rest.
+    private func mentionsMe(_ item: ChatItem) -> Bool {
+        if case .message(let dl) = item { return vm.mentionsMe(dl.line) }
+        return false
+    }
+
     @ViewBuilder private func lineMark(_ item: ChatItem) -> some View {
         if case .message(let dl) = item {
             let stream = vm.glorp.highlight(dl.line.watching).map { Color(ChatText.uiColor(hex: $0)) }
