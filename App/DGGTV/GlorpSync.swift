@@ -33,9 +33,29 @@ final class GlorpSync {
     private(set) var hiddenPhrases: [String] = [] { didSet { traps = hiddenPhrases.compactMap(Trap.init) } }
     @ObservationIgnored private var traps: [Trap] = []
 
+    /// What Glorp does with chat from people watching a stream, by
+    /// "platform/id" in lower case. Only one stream can be "only".
+    private(set) var streamRules: [String: StreamRule] = [:]
+    /// This app's look profile's colours, as "#rrggbb": the background of
+    /// lines that mention you, and greentext's colour.
+    private(set) var mentionColor: String?
+    private(set) var greentextColor: String?
+    /// Goes up when those change, so drawn lines are drawn again.
+    private(set) var looks = 0
+
+    enum StreamRule: Equatable { case hide, only, highlight(String) }
+
+    /// The look profile this app reads (Glorp's are `browser` and `mobile`).
+    static let profile = "tv"
+
     /// The TV's "Darken other embeds' chat", which Glorp calls other streams.
     @ObservationIgnored var darkens: () -> Bool = { true }
     @ObservationIgnored var setDarkens: (Bool) -> Void = { _ in }
+    /// The TV's chat theme, which goes both ways as its look profile's theme.
+    @ObservationIgnored var theme: () -> String = { "" }
+    @ObservationIgnored var setTheme: (String) -> Void = { _ in }
+
+    private static let themeKey = "look.\(profile).theme"
 
     @ObservationIgnored private var claimTask: Task<Void, Never>?
     @ObservationIgnored private var loop: Task<Void, Never>?
@@ -44,6 +64,7 @@ final class GlorpSync {
     private enum Key {
         static let nick = "glorp.nick", snapshot = "glorp.snapshot"
         static let icons = "glorp.icons", flairs = "glorp.flairs", phrases = "glorp.phrases"
+        static let shown = "glorp.shown"
     }
     private static let every: TimeInterval = 5 * 60, retry: TimeInterval = 60
 
@@ -53,14 +74,31 @@ final class GlorpSync {
         hiddenFlairs = Set(d.stringArray(forKey: Key.flairs) ?? [])
         hiddenPhrases = d.stringArray(forKey: Key.phrases) ?? []
         traps = hiddenPhrases.compactMap(Trap.init)
+        if let data = d.data(forKey: Key.shown),
+           case .object(let o)? = try? JSONDecoder().decode(JSON.self, from: data) { show(o) }
     }
 
     var connected: Bool { nick != nil }
 
-    /// Whether a message is hidden by a phrase from Glorp. Your own always show.
-    func hides(_ text: String, from sender: String, me: String?) -> Bool {
-        guard !traps.isEmpty, sender.lowercased() != me?.lowercased() else { return false }
-        return traps.contains { $0.catches(text) }
+    /// Whether a message is hidden by a phrase or a stream's rule from Glorp.
+    /// Your own always show, and a rule never hides one that mentions you.
+    func hides(_ line: ChatLine, me: String?, mentionsMe: Bool) -> Bool {
+        guard line.nick.lowercased() != me?.lowercased() else { return false }
+        if traps.contains(where: { $0.catches(line.text) }) { return true }
+        guard !streamRules.isEmpty, !mentionsMe, let on = Self.stream(line.watching) else { return false }
+        if streamRules[on] == .hide { return true }
+        return streamRules.contains { $0.value == .only && $0.key != on }
+    }
+
+    /// The colour Glorp highlights this person's stream in, if it does.
+    func highlight(_ watching: Watching?) -> String? {
+        guard !streamRules.isEmpty, let on = Self.stream(watching),
+              case .highlight(let hex)? = streamRules[on] else { return nil }
+        return hex
+    }
+
+    private static func stream(_ w: Watching?) -> String? {
+        w.map { "\($0.platform)/\($0.id)".lowercased() }
     }
 
     // MARK: - Running
@@ -79,8 +117,10 @@ final class GlorpSync {
 
     private var due: Bool {
         guard connected else { return false }
+        let here = current(), was = snapshot()
         return Date().timeIntervalSince(lastRun) > Self.every
-            || current()["otherStreams"] != snapshot()["otherStreams"]?.value
+            || here["otherStreams"] != was["otherStreams"]?.value
+            || here[Self.themeKey].map { $0 != was[Self.themeKey]?.value } ?? false
     }
 
     // MARK: - Connecting
@@ -176,12 +216,24 @@ final class GlorpSync {
     private func current() -> [String: JSON] {
         let was = snapshot()["otherStreams"]?.value
         let other: JSON = darkens() ? (was == .string("Hide") ? .string("Hide") : .string("Dim")) : .string("Show")
-        return [
+        var mine: [String: JSON] = [
+
             "otherStreams": other,
             "nameIcons": .object(nameIcons.mapValues(JSON.string)),
             "hiddenPhrases": .array(hiddenPhrases.map(JSON.string)),
             "hiddenFlairs": .array(hiddenFlairs.sorted().map(JSON.string)),
         ]
+        // Only once the TV's profile is in Glorp's list, so a deleted one's
+        // theme stays null.
+        if hasProfile() { mine[Self.themeKey] = .string(theme()) }
+        return mine
+    }
+
+    private func hasProfile() -> Bool {
+        guard case .array(let list)? = snapshot()["profiles"]?.value else { return false }
+        return list.contains {
+            if case .object(let o) = $0 { o["id"] == .string(Self.profile) } else { false }
+        }
     }
 
     private func take(_ key: String, _ value: JSON) {
@@ -189,6 +241,8 @@ final class GlorpSync {
         switch (key, value) {
         case ("otherStreams", .string(let s)):
             setDarkens(s != "Show")
+        case (Self.themeKey, .string(let s)):
+            setTheme(s)
         case ("nameIcons", .object(let o)):
             nameIcons = Dictionary(o.compactMap { k, v in
                 guard case .string(let icon) = v, !icon.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
@@ -241,6 +295,40 @@ final class GlorpSync {
         let here = current()
         for (k, vt) in merged where here[k] != nil && here[k] != vt.value { take(k, vt.value) }
         UserDefaults.standard.set(try? JSONEncoder().encode(Self.encode(merged)), forKey: Key.snapshot)
+        let look = "look.\(Self.profile)."
+        let shown = merged.filter { $0.key == "streamRules" || $0.key.hasPrefix(look) }.mapValues(\.value)
+        show(shown)
+        UserDefaults.standard.set(try? JSONEncoder().encode(JSON.object(shown)), forKey: Key.shown)
+    }
+
+    /// Takes the settings this app only shows, keeping only values it can read.
+    private func show(_ o: [String: JSON]) {
+        var rules: [String: StreamRule] = [:]
+        if case .object(let r)? = o["streamRules"] {
+            for (k, v) in r {
+                guard case .string(let rule) = v, k.wholeMatch(of: /[a-zA-Z]+\/[\w.:-]{1,80}/) != nil else { continue }
+                let lower = rule.lowercased()
+                if lower == "hide" { rules[k.lowercased()] = .hide }
+                else if lower == "only", !rules.values.contains(.only) { rules[k.lowercased()] = .only }
+                else if lower.hasPrefix("highlight:"), let hex = Self.hex(String(lower.dropFirst(10))) {
+                    rules[k.lowercased()] = .highlight(hex)
+                }
+            }
+        }
+        if rules != streamRules { streamRules = rules }
+        func colour(_ name: String) -> String? {
+            if case .string(let s)? = o["look.\(Self.profile).\(name)"] { return Self.hex(s) }
+            return nil
+        }
+        let mention = colour("mentionColor"), green = colour("greentextColor")
+        guard mention != mentionColor || green != greentextColor else { return }
+        mentionColor = mention
+        greentextColor = green
+        looks += 1
+    }
+
+    private static func hex(_ s: String) -> String? {
+        s.wholeMatch(of: /#[0-9a-fA-F]{6}/) != nil ? s.lowercased() : nil
     }
 
     func sync() async {
@@ -261,7 +349,7 @@ final class GlorpSync {
             if code == 401 { return forget("This TV was disconnected from Glorp. Connect again to sync.") }
             guard code == 200 else { throw SyncError("the server answered \(code)") }
             var theirs = try Self.stored(data)
-            var merged = Self.merge(mine, theirs.settings)
+            var merged = Self.withProfile(Self.merge(mine, theirs.settings), stamp)
             keep(merged)
             for attempt in 0..<2 where !Self.same(merged, theirs.settings) {
                 var put = request("/sync", method: "PUT")
@@ -273,6 +361,9 @@ final class GlorpSync {
                 if status == 409, attempt == 0 {
                     theirs = try Self.stored(sent)
                     merged = Self.merge(merged, theirs.settings)
+                    // The list as it is now, with this app's profile added again.
+                    merged["profiles"] = theirs.settings["profiles"]
+                    merged = Self.withProfile(merged, stamp)
                     keep(merged)
                     continue
                 }
@@ -285,6 +376,23 @@ final class GlorpSync {
             lastRun = at.addingTimeInterval(-Self.every + Self.retry)
             status = "Couldn't sync: \((error as? SyncError)?.text ?? "no connection")"
         }
+    }
+
+    /// Adds this app's own look profile to Glorp's list, as StrawWaffle
+    /// suggested, so the TV can have a look of its own. Only once the list
+    /// exists (Glorp makes its two defaults first), and never again once
+    /// someone has deleted it, which leaves its values null.
+    private static func withProfile(_ s: Stamped, _ stamp: Int64) -> Stamped {
+        guard case .array(let list)? = s["profiles"]?.value, list.count < 10 else { return s }
+        let ids = list.compactMap { p -> String? in
+            if case .object(let o) = p, case .string(let id)? = o["id"] { return id }
+            return nil
+        }
+        let deleted = s.contains { $0.key.hasPrefix("look.\(profile).") && $0.value.value == .null }
+        guard !ids.contains(profile), !deleted else { return s }
+        var out = s
+        out["profiles"] = (.array(list + [.object(["id": .string(profile), "name": .string("TV")])]), stamp)
+        return out
     }
 
     private static func stored(_ data: Data) throws -> (settings: Stamped, version: Int64) {

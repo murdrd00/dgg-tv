@@ -361,7 +361,24 @@ final class BigscreenViewModel {
     let glorp = GlorpSync()
 
     private func hiddenByGlorp(_ l: ChatLine) -> Bool {
-        glorp.hides(l.text, from: l.nick, me: accountName)
+        glorp.hides(l, me: accountName, mentionsMe: mentionsMe(l))
+    }
+
+    @ObservationIgnored private var mentionPattern: (nick: String, regex: NSRegularExpression?)?
+
+    /// As on the site: a line that says your name, but never your own, and
+    /// links don't count.
+    func mentionsMe(_ l: ChatLine) -> Bool {
+        guard let me = accountName, l.nick.lowercased() != me.lowercased(),
+              l.text.localizedCaseInsensitiveContains(me) else { return false }
+        if mentionPattern?.nick != me {
+            let pattern = "\\b" + NSRegularExpression.escapedPattern(for: me) + "\\b"
+            mentionPattern = (me, try? NSRegularExpression(pattern: pattern, options: .caseInsensitive))
+        }
+        let text = l.text.split(separator: " ").map(String.init)
+            .filter { !ChatText.isLink($0) }.joined(separator: " ")
+        let all = NSRange(location: 0, length: (text as NSString).length)
+        return mentionPattern?.regex?.firstMatch(in: text, range: all) != nil
     }
 
     var darkensOtherEmbeds: Bool = Saved.value("chatFilter", 0) == 2 {
@@ -394,6 +411,22 @@ final class BigscreenViewModel {
     }
     var chatMode: ChatMode = Saved.choice("chatMode", .overlay) {
         didSet { Saved.store(chatMode.rawValue, "chatMode") }
+    }
+    /// Kept as Glorp named it, so a light theme picked in Glorp isn't
+    /// written back as its dark version; see `ChatTheme`.
+    var chatThemeName: String = Saved.value("chatTheme", "") {
+        didSet { Saved.store(chatThemeName, "chatTheme"); themeChanges += 1 }
+    }
+    /// Goes up with each change of theme, so drawn lines are drawn again.
+    private(set) var themeChanges = 0
+    var chatTheme: ChatTheme { ChatTheme.named(chatThemeName) }
+    /// Mentions and greentext in the colours of the TV's Glorp look profile,
+    /// over the theme's.
+    var mentionColor: UIColor {
+        glorp.mentionColor.map { ChatText.uiColor(hex: $0) } ?? chatTheme.mention
+    }
+    var greentextColor: UIColor {
+        glorp.greentextColor.map { ChatText.uiColor(hex: $0) } ?? chatTheme.green
     }
     /// Pinned chat on pure black rather than dark grey, so an OLED TV turns
     /// those pixels off.
@@ -1198,6 +1231,8 @@ final class BigscreenViewModel {
         if !isStaged {
             glorp.darkens = { [weak self] in self?.darkensOtherEmbeds ?? true }
             glorp.setDarkens = { [weak self] in self?.darkensOtherEmbeds = $0 }
+            glorp.theme = { [weak self] in self?.chatThemeName ?? "" }
+            glorp.setTheme = { [weak self] in self?.chatThemeName = $0 }
             glorp.start()
         }
         guard pump == nil else { return }

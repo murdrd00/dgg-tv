@@ -11,7 +11,7 @@ struct SettingsView: View {
     var onClose: () -> Void
 
     private enum Field: Hashable {
-        case account, glorp, showChat, darkenChat, chatSide, chatMode, oled, chatWidth, fontSize
+        case account, glorp, showChat, darkenChat, chatSide, chatMode, oled, theme, chatWidth, fontSize
         case preview, barDelay, latency, minimizeLatency, cropBars, followHosts, about
         case done
     }
@@ -149,7 +149,7 @@ struct SettingsView: View {
     }
 
     private var glorpDetail: String {
-        let what = "Name icons, hidden phrases, hidden flairs and other embeds' chat, shared with Glorp, the app and userscript by StrawWaffle. Sync runs on his server, used with his permission."
+        let what = "Name icons, hidden phrases and flairs, stream rules, other embeds' chat and the TV's look, shared with Glorp, the app and userscript by StrawWaffle. Sync runs on his server, used with his permission."
         if vm.glorp.signInURL != nil {
             return "Scan with your phone and sign in on destiny.gg. This finishes by itself."
         }
@@ -168,6 +168,7 @@ struct SettingsView: View {
         case .chatSide:    return "Chat side"
         case .chatMode:    return "Chat style"
         case .oled:        return "OLED black"
+        case .theme:       return "Chat theme"
         case .chatWidth:   return "Chat width"
         case .fontSize:    return "Font size"
         case .preview:     return "Preview on Home"
@@ -195,6 +196,9 @@ struct SettingsView: View {
         case .chatSide:        return "Left or right."
         case .chatMode:        return "Overlay sits over the video. Pinned sits beside it."
         case .oled:            return "Pinned chat on pure black instead of dark grey, so an OLED TV switches those pixels off."
+        case .theme:
+            return "Colours from Glorp's themes, by StrawWaffle. With Glorp sync on, this is the "
+                 + "TV's own look profile in Glorp, mention and greentext colours included."
         case .chatWidth:       return "Width of the chat column."
         case .fontSize:        return "Chat text and emote size."
         case .preview:         return "Plays the highlighted embed, muted, behind the list."
@@ -255,6 +259,10 @@ struct SettingsView: View {
                     SwitchRow(label: "OLED black", isOn: $vm.oledChat)
                         .focused($focus, equals: .oled)
                 }
+                ValueRow(label: "Chat theme", value: vm.chatTheme.label) {
+                    vm.chatThemeName = ChatTheme.after(vm.chatThemeName).id
+                }
+                    .focused($focus, equals: .theme)
                 SliderRow(label: "Width", value: $vm.chatWidth,
                           range: 380...760, step: 20)
                     .focused($focus, equals: .chatWidth)

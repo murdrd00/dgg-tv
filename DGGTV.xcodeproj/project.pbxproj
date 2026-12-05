@@ -36,6 +36,7 @@
 		DCF1D934C5612160836D2BB7 /* LivePlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 953D70CBF0BF992660644F89 /* LivePlayerView.swift */; };
 		E32D0BE6CAAF768484F3FADE /* BarDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14DDC22A50CD1E78F64BCACD /* BarDetector.swift */; };
 		ECE9E898670ECB3600F34A32 /* AV1Decoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A7E43F85B15B193EF3E521A /* AV1Decoder.swift */; };
+		FDC1D4B3E7DEFF4B21C5DF7E /* ChatTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B884749019AB047C733DF40 /* ChatTheme.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -71,6 +72,7 @@
 		2A7E43F85B15B193EF3E521A /* AV1Decoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AV1Decoder.swift; sourceTree = "<group>"; };
 		469CB1FCBD759974148BB2DA /* LineCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LineCache.swift; sourceTree = "<group>"; };
 		4AD8F7269004CB97D43B4066 /* ProfileScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileScreen.swift; sourceTree = "<group>"; };
+		5B884749019AB047C733DF40 /* ChatTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatTheme.swift; sourceTree = "<group>"; };
 		6191A766C52BFD4E28ED51CF /* ComboRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComboRow.swift; sourceTree = "<group>"; };
 		64B16C25A1F58A425FBE6402 /* GlorpSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlorpSync.swift; sourceTree = "<group>"; };
 		6C1C09FDD4F3C34A251C03F8 /* EmoteImageStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmoteImageStore.swift; sourceTree = "<group>"; };
@@ -139,6 +141,7 @@
 				87C302D0276FEA18535FF7AD /* BigscreenView.swift */,
 				20A60DCE176DE9067239EF30 /* BigscreenViewModel.swift */,
 				B331D49C86B36B1EDC8BDE01 /* ChatLineLabel.swift */,
+				5B884749019AB047C733DF40 /* ChatTheme.swift */,
 				B63A647C806E8BC05C154A85 /* ChunkRelay.swift */,
 				6191A766C52BFD4E28ED51CF /* ComboRow.swift */,
 				6C1C09FDD4F3C34A251C03F8 /* EmoteImageStore.swift */,
@@ -316,6 +319,7 @@
 				7D60B5A3B347BC0CE92B1736 /* BigscreenView.swift in Sources */,
 				042D47AE355709D4442DC053 /* BigscreenViewModel.swift in Sources */,
 				910371AC707CEAE730292736 /* ChatLineLabel.swift in Sources */,
+				FDC1D4B3E7DEFF4B21C5DF7E /* ChatTheme.swift in Sources */,
 				123B5086F067186F5E9DA758 /* ChunkRelay.swift in Sources */,
 				12C9E77113BCA117F154CF5C /* ComboRow.swift in Sources */,
 				043F2C677AA980BF13A42B39 /* EmoteImageStore.swift in Sources */,

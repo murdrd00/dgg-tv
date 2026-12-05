@@ -324,7 +324,7 @@ enum ChatText {
     /// Can't be followed from a TV, but should read as a link so nobody tries
     /// to read one as a message.
     static func link(_ s: String) -> NSAttributedString {
-        let color = UIColor(red: 0.42, green: 0.72, blue: 1, alpha: 1)
+        let color = theme.link
         return NSAttributedString(string: s, attributes: [
             .font: Self.font,
             .foregroundColor: color,
@@ -343,11 +343,13 @@ enum ChatText {
         return s
     }()
 
-    static let greentext = UIColor(red: 0x6c / 255, green: 0xa5 / 255, blue: 0x28 / 255, alpha: 1)
+    /// Chat's colours, set before each line is drawn, like `size`.
+    static var theme = ChatTheme.site
+    static var greentext = ChatTheme.site.green
 
     static func uiColor(hex: String?) -> UIColor {
         guard var h = hex?.trimmingCharacters(in: .whitespaces), !h.isEmpty else {
-            return UIColor.white.withAlphaComponent(0.78)
+            return theme == .site ? UIColor.white.withAlphaComponent(0.78) : theme.text
         }
         if h.hasPrefix("#") { h.removeFirst() }
         guard h.count == 6, let v = UInt32(h, radix: 16) else {

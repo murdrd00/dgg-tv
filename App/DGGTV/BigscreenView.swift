@@ -503,7 +503,8 @@ struct BigscreenView: View {
                 .frame(maxWidth: chatBelow == nil ? nil : .infinity,
                        maxHeight: .infinity, alignment: .bottom)
                 .frame(height: chatBelow)
-                .background(Color(white: vm.oledChat ? 0 : 0.07).opacity(pinned ? 1 : 0))
+                .background((vm.oledChat ? Color.black : vm.chatTheme.background.map { Color($0) } ?? Color(white: 0.07))
+                    .opacity(pinned ? 1 : 0))
                 .environment(\.oledCards, pinned && vm.oledChat)
                 // Inline emote images would otherwise escape the rail and draw
                 // over the video at the same y as their line.
@@ -1472,11 +1473,12 @@ struct ChatRailView: View {
                                     ChatLineLabel(
                                         attributed: lineCache.string(
                                             id: item.id,
-                                            generation: emotes.generation,
+                                            generation: emotes.generation + vm.glorp.looks + vm.themeChanges,
                                             size: vm.chatFontSize) {
                                                 attributed(item)
                                             },
                                         width: lineWidth)
+                                    .background { lineMark(item) }
                                 }
                             }
                             .opacity(vm.isOffTopic(item) ? 0.32 : 1)
@@ -1569,7 +1571,7 @@ struct ChatRailView: View {
         let item = ChatItem.message(pin)
         let pinTextWidth = width - vm.chatFontSize * 1.6
         return ChatLineLabel(
-            attributed: lineCache.string(id: item.id, generation: emotes.generation,
+            attributed: lineCache.string(id: item.id, generation: emotes.generation + vm.glorp.looks + vm.themeChanges,
                                          size: vm.chatFontSize) { attributed(item) },
             width: pinTextWidth)
             .frame(width: pinTextWidth)
@@ -1590,7 +1592,7 @@ struct ChatRailView: View {
         let textWidth = lineWidth - size * 2.6 - 24
         return HStack(alignment: .center, spacing: 12) {
             ChatLineLabel(
-                attributed: lineCache.string(id: item.id, generation: emotes.generation,
+                attributed: lineCache.string(id: item.id, generation: emotes.generation + vm.glorp.looks + vm.themeChanges,
                                              size: size) { attributed(item) },
                 width: textWidth)
                 .frame(width: textWidth, alignment: .leading)
@@ -1606,16 +1608,37 @@ struct ChatRailView: View {
         .padding(.vertical, 4)
     }
 
+    /// Behind a line that mentions you, and Glorp's highlight for chat from
+    /// people watching a stream: a tint with a bar down its left edge.
+    @ViewBuilder private func lineMark(_ item: ChatItem) -> some View {
+        if case .message(let dl) = item {
+            let stream = vm.glorp.highlight(dl.line.watching).map { Color(ChatText.uiColor(hex: $0)) }
+            let mention = vm.mentionsMe(dl.line)
+            if mention || stream != nil {
+                ZStack(alignment: .leading) {
+                    if mention { Color(vm.mentionColor) } else if let stream { stream.opacity(0.18) }
+                    if let bar = stream ?? (mention ? vm.chatTheme.mentionBar.map { Color($0) } : nil) {
+                        bar.frame(width: 4)
+                    }
+                }
+                .padding(.horizontal, -8).padding(.vertical, -3)
+            }
+        }
+    }
+
     /// The site's colour for these.
     private static let broadcastYellow = Color(red: 0.95, green: 0.85, blue: 0.13)
 
     private func attributed(_ item: ChatItem) -> NSAttributedString {
         ChatText.size = vm.chatFontSize
+        ChatText.theme = vm.chatTheme
+        ChatText.greentext = vm.greentextColor
+        let theme = vm.chatTheme
         let out = NSMutableAttributedString()
 
         switch item {
         case .combo(_, let emote, let count, _):
-            out.append(ChatText.plain("\(emote) x\(count)", .white, bold: true))
+            out.append(ChatText.plain("\(emote) x\(count)", theme.text, bold: true))
             return out
 
         case .message(let dl):
@@ -1628,7 +1651,7 @@ struct ChatRailView: View {
             if dl.broadcast {
                 // No sender: the box says who it's from.
             } else if continued {
-                out.append(ChatText.plain("> ", UIColor.white.withAlphaComponent(0.35)))
+                out.append(ChatText.plain("> ", theme.dim.withAlphaComponent(0.6)))
             } else {
                 for url in dl.style.badges {
                     if let img = emotes.badge(url) {
@@ -1638,15 +1661,14 @@ struct ChatRailView: View {
                 }
                 // An emoji someone put before this name in Glorp.
                 if let icon = vm.glorp.nameIcons[dl.line.nick.lowercased()] {
-                    out.append(ChatText.plain(icon + " ", .white))
+                    out.append(ChatText.plain(icon + " ", theme.text))
                 }
                 out.append(dl.style.rainbow
                            ? ChatText.rainbowNick(dl.line.nick)
                            : ChatText.plain(dl.line.nick,
                                             ChatText.uiColor(hex: dl.style.colorHex),
                                             bold: true))
-                out.append(ChatText.plain(action ? " " : ": ",
-                                          UIColor.white.withAlphaComponent(0.6)))
+                out.append(ChatText.plain(action ? " " : ": ", theme.dim))
             }
 
             let words = text.split(separator: " ", omittingEmptySubsequences: true)
@@ -1654,7 +1676,7 @@ struct ChatRailView: View {
             // Greentext is a perk: subscribers and staff only, as on the site.
             let green = text.hasPrefix(">")
                 && !Set(dl.line.features).isDisjoint(with: ["subscriber", "moderator", "protected", "admin"])
-            let textColor = green ? ChatText.greentext : UIColor.white
+            let textColor = green ? ChatText.greentext : theme.text
             // Every emote in the message at once: how each is drawn can depend
             // on the others beside it.
             var looks = emotes.looks(EmoteContext(
