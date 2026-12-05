@@ -103,30 +103,34 @@ struct LivePlayerView: UIViewRepresentable {
 ///
 /// `currentDate()` is the wall-clock time of the frame on screen, taken from
 /// the stream's `EXT-X-PROGRAM-DATE-TIME` tags, so this is real delay rather
-/// than distance from the end of the playlist. Shows a dash while buffering,
-/// when the playhead isn't moving and the figure means nothing, and for a
-/// stream without those tags.
+/// than distance from the end of the playlist. Hidden while buffering, when
+/// the playhead isn't moving and the figure means nothing, and for a stream
+/// without those tags.
 struct LatencyBadge: View {
     let player: AVPlayer
 
     // Held in state so chat redraws of the parent don't restart the timer.
     @State private var tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
-    @State private var label = "–"
+    @State private var label: String?
 
     var body: some View {
-        Text(label)
-            // Reads like the connected count at the top of chat.
-            .font(.caption)
-            .monospacedDigit()
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 22)
-            // The embed bar's height, so the two read as one row.
-            .frame(height: 68)
-            .glassPanel(cornerRadius: 999)
+        ZStack {
+            if let label {
+                Text(label)
+                    // Reads like the connected count at the top of chat.
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 22)
+                    // The embed bar's height, so the two read as one row.
+                    .frame(height: 68)
+                    .glassPanel(cornerRadius: 999)
+            }
+        }
             .onReceive(tick) { now in
                 guard player.timeControlStatus == .playing,
                       let frame = player.currentItem?.currentDate() else {
-                    label = "–"
+                    label = nil
                     return
                 }
                 label = String(format: "%.1fs", max(0, now.timeIntervalSince(frame)))
