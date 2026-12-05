@@ -24,6 +24,8 @@ final class GlorpSync {
     private(set) var nick: String? = UserDefaults.standard.string(forKey: Key.nick)
     /// The last sync's outcome, for Settings.
     private(set) var status: String?
+    /// A sync is under way, for Settings' spinner.
+    private(set) var syncing = false
     /// The sign-in page, while waiting for it to finish on the phone.
     private(set) var signInURL: URL?
 
@@ -332,6 +334,17 @@ final class GlorpSync {
     }
 
     func sync() async {
+        guard !syncing else { return }
+        syncing = true
+        let started = Date()
+        await run()
+        // Long enough to see, or a quick one would only flicker.
+        let left = 0.6 - Date().timeIntervalSince(started)
+        if left > 0 { try? await Task.sleep(for: .seconds(left)) }
+        syncing = false
+    }
+
+    private func run() async {
         guard let token = Token.load() else { return }
         let at = Date()
         lastRun = at
@@ -371,7 +384,11 @@ final class GlorpSync {
                 guard (200..<300).contains(status) else { throw SyncError("the server answered \(status)") }
                 break
             }
-            status = "Synced"
+            // Which way things went: settings take whichever side changed
+            // them last.
+            let got = mine.keys.filter { merged[$0]?.value != mine[$0]?.value }.count
+            let sent = merged.keys.filter { merged[$0]?.value != theirs.settings[$0]?.value }.count
+            status = "Synced at \(at.formatted(date: .omitted, time: .shortened)). " + Self.moved(got: got, sent: sent)
         } catch {
             lastRun = at.addingTimeInterval(-Self.every + Self.retry)
             status = "Couldn't sync: \((error as? SyncError)?.text ?? "no connection")"
@@ -393,6 +410,16 @@ final class GlorpSync {
         var out = s
         out["profiles"] = (.array(list + [.object(["id": .string(profile), "name": .string("TV")])]), stamp)
         return out
+    }
+
+    static func moved(got: Int, sent: Int) -> String {
+        func settings(_ n: Int) -> String { n == 1 ? "1 setting" : "\(n) settings" }
+        switch (got, sent) {
+        case (0, 0): return "Everything was already the same."
+        case (_, 0): return "\(settings(got)) came from Glorp."
+        case (0, _): return "\(settings(sent)) went to Glorp."
+        default: return "\(settings(got)) came from Glorp and \(sent) went to it."
+        }
     }
 
     private static func stored(_ data: Data) throws -> (settings: Stamped, version: Int64) {

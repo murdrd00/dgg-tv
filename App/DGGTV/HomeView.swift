@@ -93,6 +93,7 @@ struct HomeView: View {
             }
             Spacer()
             Button(action: runRefresh) {
+                FocusInk {
                 Label {
                     Text("Refresh")
                 } icon: {
@@ -101,11 +102,14 @@ struct HomeView: View {
                     Image(systemName: "arrow.clockwise")
                         .symbolEffect(.rotate.clockwise, options: .nonRepeating, value: refreshSpins)
                 }
+                }
             }
             .focused($focused, equals: Header.refresh)
             Button(action: onSettings) {
-                Label("Settings", systemImage: "gearshape")
-                    .labelStyle(.iconOnly)
+                FocusInk {
+                    Label("Settings", systemImage: "gearshape")
+                        .labelStyle(.iconOnly)
+                }
             }
             .focused($focused, equals: Header.settings)
         }
@@ -254,14 +258,14 @@ private struct Thumbnail: View {
 
     var body: some View {
         ZStack {
-            Color.white.opacity(0.08)
+            Color.primary.opacity(0.08)
             AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.25))) { phase in
                 if let image = phase.image {
                     image.resizable().scaledToFill().transition(.opacity)
                 } else {
                     PlatformIcon(platform: platform)
                         .frame(width: 26, height: 26)
-                        .foregroundStyle(.white.opacity(0.35))
+                        .foregroundStyle(.primary.opacity(0.35))
                 }
             }
         }
@@ -280,7 +284,7 @@ private struct RowPlatformIcon: View {
 
     var body: some View {
         PlatformIcon(platform: platform)
-            .foregroundStyle(isFocused ? Color.black : Color.white)
+            .foregroundStyle(isFocused ? Color.black : Color.primary)
     }
 }
 
@@ -305,6 +309,7 @@ private struct RowStatusIcon: View {
 struct HomeBackdrop: View {
     var paused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.appTheme) private var theme
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 20,
@@ -330,7 +335,7 @@ struct HomeBackdrop: View {
                 [1, drift(0.5, 0.18, 41, t)],
                 [0, 1], [drift(0.5, 0.18, 59, t), 1], [1, 1],
             ],
-            colors: [
+            colors: theme.backdrop?.map { Color($0) } ?? [
                 Color(red: 0.03, green: 0.04, blue: 0.09),
                 Color(red: 0.05, green: 0.08, blue: 0.20),
                 Color(red: 0.13, green: 0.20, blue: 0.48),

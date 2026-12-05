@@ -837,10 +837,32 @@ final class BigscreenViewModel {
         }
         let down = Set(items.filter { $0.live == false }.map(\.ref.token))
         if down != offline { offline = down }
+        takeStills(of: items.filter { $0.preview == nil && $0.live != false }.map(\.ref))
         if !checkedOnce { checkedOnce = true }
         tick()
     }
     private let resolver = StreamResolver()
+
+    /// When each stream without a picture from the site last had one taken.
+    private var stillsTaken: [String: Date] = [:]
+
+    /// A frame from each live stream the site has no picture of, one at a time
+    /// and every ten minutes at most, while Home is showing.
+    private func takeStills(of refs: [EmbedRef]) {
+        guard !isWatching else { return }
+        let due = refs.filter {
+            $0.playsInApp && (stillsTaken[$0.token].map { Date().timeIntervalSince($0) > 600 } ?? true)
+        }
+        guard !due.isEmpty else { return }
+        for ref in due { stillsTaken[ref.token] = Date() }
+        Task { [weak self] in
+            for ref in due {
+                guard let self, let url = try? await self.resolver.resolve(ref),
+                      let still = await StreamStill.take(url, token: ref.token) else { continue }
+                self.previews[ref.token] = still
+            }
+        }
+    }
     private var flairs: [String: Flair] = [:]
 
     /// Flairs get added without an app update too.
@@ -1231,8 +1253,12 @@ final class BigscreenViewModel {
         if !isStaged {
             glorp.darkens = { [weak self] in self?.darkensOtherEmbeds ?? true }
             glorp.setDarkens = { [weak self] in self?.darkensOtherEmbeds = $0 }
-            glorp.theme = { [weak self] in self?.chatThemeName ?? "" }
-            glorp.setTheme = { [weak self] in self?.chatThemeName = $0 }
+            // Default is the site as it is, which Glorp calls "Destiny".
+            glorp.theme = { [weak self] in
+                let name = self?.chatThemeName ?? ""
+                return name.isEmpty ? "Destiny" : name
+            }
+            glorp.setTheme = { [weak self] in self?.chatThemeName = $0 == "Destiny" ? "" : $0 }
             glorp.start()
         }
         guard pump == nil else { return }

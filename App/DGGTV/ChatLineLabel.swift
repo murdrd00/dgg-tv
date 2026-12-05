@@ -353,7 +353,7 @@ enum ChatText {
         }
         if h.hasPrefix("#") { h.removeFirst() }
         guard h.count == 6, let v = UInt32(h, radix: 16) else {
-            return UIColor.white.withAlphaComponent(0.78)
+            return theme == .site ? UIColor.white.withAlphaComponent(0.78) : theme.text
         }
         return UIColor(red: CGFloat((v >> 16) & 0xFF) / 255,
                        green: CGFloat((v >> 8) & 0xFF) / 255,

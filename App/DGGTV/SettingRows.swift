@@ -21,6 +21,21 @@ extension View {
 /// height and the same native focus treatment. A `Toggle` row is taller than a
 /// `Button` row, and a merely `.focusable()` row gets no highlight at all.
 
+/// A row's text in a Glorp theme's colour, and black on the white platter
+/// while focused: tvOS keeps the tint there, where a bright one can't be read.
+/// With no theme, the system's own colours. Only reads focus from inside a
+/// `Button`'s label.
+struct FocusInk<Content: View>: View {
+    @ViewBuilder var content: Content
+    @Environment(\.isFocused) private var isFocused
+    @Environment(\.appTheme) private var theme
+
+    var body: some View {
+        content.foregroundStyle(theme == .site ? AnyShapeStyle(.primary)
+            : isFocused ? AnyShapeStyle(Color.black) : AnyShapeStyle(.tint))
+    }
+}
+
 /// Label on the left, current value on the right. Select runs `action`.
 struct ValueRow: View {
     let label: String
@@ -29,10 +44,12 @@ struct ValueRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack {
-                Text(label)
-                Spacer(minLength: 20)
-                Text(value).foregroundStyle(.secondary)
+            FocusInk {
+                HStack {
+                    Text(label)
+                    Spacer(minLength: 20)
+                    Text(value).foregroundStyle(.secondary)
+                }
             }
         }
     }
@@ -75,6 +92,7 @@ struct SliderRow: View {
 
     var body: some View {
         Button {} label: {
+            FocusInk {
             HStack(spacing: 22) {
                 Text(label)
                 Spacer(minLength: 16)
@@ -83,6 +101,7 @@ struct SliderRow: View {
                     .monospacedDigit()
                     .frame(minWidth: 90, alignment: .trailing)
                     .foregroundStyle(.secondary)
+            }
             }
         }
         .focused($focused)
@@ -127,11 +146,11 @@ private struct SliderTrack: View {
 
     var body: some View {
         Capsule()
-            .fill(isFocused ? Color.black.opacity(0.18) : Color.white.opacity(0.18))
+            .fill(isFocused ? Color.black.opacity(0.18) : Color.primary.opacity(0.18))
             .frame(width: width, height: 8)
             .overlay(alignment: .leading) {
                 Capsule()
-                    .fill(isFocused ? Color.black : Color.white.opacity(0.7))
+                    .fill(isFocused ? Color.black : Color.primary.opacity(0.7))
                     .frame(width: max(8, width * fraction), height: 8)
                     // Straight to the finger, and eased only when settling.
                     .animation(following ? nil : .snappy(duration: 0.18), value: fraction)

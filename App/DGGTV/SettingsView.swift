@@ -17,6 +17,7 @@ struct SettingsView: View {
     }
 
     @FocusState private var focus: Field?
+    @Environment(\.appTheme) private var theme
 
     private var version: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
@@ -42,7 +43,7 @@ struct SettingsView: View {
         .background {
             Rectangle()
                 .fill(.ultraThinMaterial)
-                .overlay(.black.opacity(0.55))
+                .overlay(theme.background.map { Color($0).opacity(0.75) } ?? .black.opacity(0.55))
                 .ignoresSafeArea()
         }
         .fullScreenCover(isPresented: $showingProfile) {
@@ -57,7 +58,7 @@ struct SettingsView: View {
             Button("Disconnect", role: .destructive) { Task { await vm.glorp.disconnect() } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Syncing as \(vm.glorp.nick ?? "").")
+            Text("Syncing as \(vm.glorp.nick ?? ""). Each setting goes whichever way it last changed.")
         }
         #if DEBUG
         // Dev hook: opens on Glorp sync, already waiting for the phone.
@@ -96,7 +97,7 @@ struct SettingsView: View {
             // One block, so moving between rows crossfades instead of the
             // text cutting over.
             VStack(alignment: .leading, spacing: 22) {
-                Text(title).font(.title3).foregroundStyle(.white)
+                Text(title).font(.title3).foregroundStyle(.primary)
                 Text(detail)
                     .font(.body)
                     .foregroundStyle(.secondary)
@@ -144,6 +145,7 @@ struct SettingsView: View {
     }
 
     private var glorpValue: String {
+        if vm.glorp.syncing { return "Syncing…" }
         if let nick = vm.glorp.nick { return nick }
         return vm.glorp.signInURL != nil ? "Waiting…" : "Off"
     }
@@ -154,7 +156,8 @@ struct SettingsView: View {
             return "Scan with your phone and sign in on destiny.gg. This finishes by itself."
         }
         if vm.glorp.connected {
-            return what + (vm.glorp.status.map { "\n\n" + $0 } ?? "")
+            let how = "Each setting goes whichever way it last changed: change it here and it goes to Glorp, change it in Glorp and it comes here. The TV has its own look in Glorp, named TV, so its theme never changes your phone's. This syncs by itself every 5 minutes and after a change."
+            return what + "\n\n" + how + (vm.glorp.status.map { "\n\n" + $0 } ?? "")
         }
         return what + " Signs in on destiny.gg with your phone." + (vm.glorp.status.map { "\n\n" + $0 } ?? "")
     }
@@ -168,7 +171,7 @@ struct SettingsView: View {
         case .chatSide:    return "Chat side"
         case .chatMode:    return "Chat style"
         case .oled:        return "OLED black"
-        case .theme:       return "Chat theme"
+        case .theme:       return "Theme"
         case .chatWidth:   return "Chat width"
         case .fontSize:    return "Font size"
         case .preview:     return "Preview on Home"
@@ -197,7 +200,7 @@ struct SettingsView: View {
         case .chatMode:        return "Overlay sits over the video. Pinned sits beside it."
         case .oled:            return "Pinned chat on pure black instead of dark grey, so an OLED TV switches those pixels off."
         case .theme:
-            return "Colours from Glorp's themes, by StrawWaffle. With Glorp sync on, this is the "
+            return "The app's colours, from Glorp's themes by StrawWaffle. With Glorp sync on, this is the "
                  + "TV's own look profile in Glorp, mention and greentext colours included."
         case .chatWidth:       return "Width of the chat column."
         case .fontSize:        return "Chat text and emote size."
@@ -259,7 +262,7 @@ struct SettingsView: View {
                     SwitchRow(label: "OLED black", isOn: $vm.oledChat)
                         .focused($focus, equals: .oled)
                 }
-                ValueRow(label: "Chat theme", value: vm.chatTheme.label) {
+                ValueRow(label: "Theme", value: vm.chatTheme.label) {
                     vm.chatThemeName = ChatTheme.after(vm.chatThemeName).id
                 }
                     .focused($focus, equals: .theme)
@@ -299,7 +302,7 @@ struct SettingsView: View {
             }
 
             Section {
-                Button("Done", action: onClose)
+                Button(action: onClose) { FocusInk { Text("Done") } }
                     .focused($focus, equals: .done)
             }
         }

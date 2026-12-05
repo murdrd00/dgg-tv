@@ -117,6 +117,8 @@ struct LightBlur: UIViewRepresentable {
 extension EnvironmentValues {
     /// Pinned chat on pure black: cards drop their grey fill for an outline.
     @Entry var oledCards = false
+    /// The app's colours; see `ChatTheme`.
+    @Entry var appTheme = ChatTheme.site
 }
 
 extension View {
@@ -133,12 +135,29 @@ extension View {
     /// Anything clipping this must clip the content first, then call this:
     /// a mask above a blur view can stop it blurring.
     func glassPanel(cornerRadius: CGFloat, shown: Bool = true) -> some View {
+        modifier(GlassPanel(cornerRadius: cornerRadius, shown: shown))
+    }
+}
+
+/// A theme tints the glass with its page colour and edges it in its accent.
+private struct GlassPanel: ViewModifier {
+    var cornerRadius: CGFloat
+    var shown: Bool
+    @Environment(\.appTheme) private var theme
+
+    func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        return background {
+        return content.background {
             ZStack {
                 LightBlur(amount: LightBlur.panel, cornerRadius: cornerRadius)
-                shape.fill(.black.opacity(0.3))
-                shape.strokeBorder(.white.opacity(0.16), lineWidth: 1.5)
+                if let page = theme.background {
+                    // Dark words need more of a light page under them to read over video.
+                    shape.fill(Color(page).opacity(theme.light ? 0.82 : 0.55))
+                    shape.strokeBorder(Color(theme.link).opacity(0.28), lineWidth: 1.5)
+                } else {
+                    shape.fill(.black.opacity(0.3))
+                    shape.strokeBorder(.white.opacity(0.16), lineWidth: 1.5)
+                }
             }
             .opacity(shown ? 1 : 0)
         }
@@ -295,6 +314,12 @@ struct BigscreenView: View {
             }
             .onExitCommand { showSettings = false }
         }
+        .environment(\.appTheme, vm.chatTheme)
+        // A light theme turns the system's own controls light too. Default
+        // leaves the TV's setting alone.
+        .preferredColorScheme(vm.chatTheme == .site ? nil : vm.chatTheme.light ? .light : .dark)
+        // Default is the app as it always was, with the system's own colours.
+        .tint(vm.chatTheme == .site ? nil : Color(vm.chatTheme.link))
         #if DEBUG
         .onAppear { DebugRemote.install() }
         .onReceive(NotificationCenter.default.publisher(for: DebugRemote.menu)) { _ in
@@ -1258,15 +1283,15 @@ struct PollCard: View {
             }
         }
         .font(.system(size: vm.chatFontSize * 0.9, weight: winner(poll) == i ? .bold : .regular))
-        .foregroundStyle(focused ? .black : .white)
+        .foregroundStyle(focused ? .black : .primary)
         .padding(.horizontal, 12)
         .padding(.vertical, wide ? 5 : 7)
         .background {
             GeometryReader { box in
                 ZStack(alignment: .leading) {
-                    Color.white.opacity(focused ? 1 : 0.08)
+                    if focused { Color.white } else { Color.primary.opacity(0.08) }
                     if !poll.hidden, !focused {
-                        Color.white.opacity(0.22)
+                        Color.primary.opacity(0.22)
                             .frame(width: box.size.width * share)
                     }
                 }
@@ -1320,14 +1345,17 @@ struct FloatingPoll: View {
 private struct ChatCard: ViewModifier {
     var focused: Bool
     @Environment(\.oledCards) private var oled
+    @Environment(\.appTheme) private var theme
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let fill: Color = focused ? .primary.opacity(0.2) : oled ? .clear
+            : theme.raised.map { Color($0).opacity(0.85) } ?? .white.opacity(0.1)
         return content
             .padding(12)
-            .background(.white.opacity(focused ? 0.2 : oled ? 0 : 0.1), in: shape)
+            .background(fill, in: shape)
             .overlay {
-                if focused { shape.strokeBorder(.white, lineWidth: 3) }
+                if focused { shape.strokeBorder(.primary, lineWidth: 3) }
                 else if oled { shape.strokeBorder(.white.opacity(0.16), lineWidth: 2) }
             }
             .padding(.horizontal, -12)
@@ -1599,7 +1627,7 @@ struct ChatRailView: View {
                 .padding(.top, -pinExtraAbove)
             Image(systemName: "megaphone")
                 .font(.system(size: size * 0.95))
-                .foregroundStyle(.white.opacity(0.85))
+                .foregroundStyle(.primary.opacity(0.85))
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
         .frame(width: lineWidth, alignment: .leading)

@@ -33,6 +33,7 @@
 		CC0B5427FE04BC03832E41DB /* RemoteTouchSurface.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBFBF0FB6A9DFEE5CD8ABC00 /* RemoteTouchSurface.swift */; };
 		CD1948FCF4560BA446E38F4E /* TVServices.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = EDA44B68CBCAD035DBAC1B9D /* TVServices.framework */; };
 		D33D16ED47CF4EC593A68356 /* ProfileScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4AD8F7269004CB97D43B4066 /* ProfileScreen.swift */; };
+		D66BF870FBA39E776CC46918 /* StreamStill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C6BE6C89C95E5FF1196CF30 /* StreamStill.swift */; };
 		DCF1D934C5612160836D2BB7 /* LivePlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 953D70CBF0BF992660644F89 /* LivePlayerView.swift */; };
 		E32D0BE6CAAF768484F3FADE /* BarDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14DDC22A50CD1E78F64BCACD /* BarDetector.swift */; };
 		ECE9E898670ECB3600F34A32 /* AV1Decoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A7E43F85B15B193EF3E521A /* AV1Decoder.swift */; };
@@ -73,6 +74,7 @@
 		469CB1FCBD759974148BB2DA /* LineCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LineCache.swift; sourceTree = "<group>"; };
 		4AD8F7269004CB97D43B4066 /* ProfileScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileScreen.swift; sourceTree = "<group>"; };
 		5B884749019AB047C733DF40 /* ChatTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatTheme.swift; sourceTree = "<group>"; };
+		5C6BE6C89C95E5FF1196CF30 /* StreamStill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamStill.swift; sourceTree = "<group>"; };
 		6191A766C52BFD4E28ED51CF /* ComboRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComboRow.swift; sourceTree = "<group>"; };
 		64B16C25A1F58A425FBE6402 /* GlorpSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlorpSync.swift; sourceTree = "<group>"; };
 		6C1C09FDD4F3C34A251C03F8 /* EmoteImageStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmoteImageStore.swift; sourceTree = "<group>"; };
@@ -155,6 +157,7 @@
 				BBFBF0FB6A9DFEE5CD8ABC00 /* RemoteTouchSurface.swift */,
 				ACB5CB2C7EEEAF3FD18D7710 /* SettingRows.swift */,
 				B5F990A51C3C22518767FC37 /* SettingsView.swift */,
+				5C6BE6C89C95E5FF1196CF30 /* StreamStill.swift */,
 				02CC286E8A87713DE62F40BC /* AV1 */,
 			);
 			name = DGGTV;
@@ -333,6 +336,7 @@
 				CC0B5427FE04BC03832E41DB /* RemoteTouchSurface.swift in Sources */,
 				77260288B22D776CAAE33062 /* SettingRows.swift in Sources */,
 				813DC213BC86F108A1989261 /* SettingsView.swift in Sources */,
+				D66BF870FBA39E776CC46918 /* StreamStill.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
