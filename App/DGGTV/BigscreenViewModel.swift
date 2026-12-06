@@ -361,7 +361,64 @@ final class BigscreenViewModel {
     let glorp = GlorpSync()
 
     private func hiddenByGlorp(_ l: ChatLine) -> Bool {
-        glorp.hides(l, me: accountName, mentionsMe: mentionsMe(l))
+        isIgnored(l.nick) || glorp.hides(l, me: accountName, mentionsMe: mentionsMe(l))
+    }
+
+    // People in chat
+
+    /// Chosen from someone's card: ignored people's lines are dropped, and
+    /// highlighted people's lines are marked like a mention.
+    private(set) var ignored = Set(Saved.value("ignoredNicks", [String]())) {
+        didSet { Saved.store(Array(ignored), "ignoredNicks") }
+    }
+    private(set) var highlighted = Set(Saved.value("highlightNicks", [String]())) {
+        didSet { Saved.store(Array(highlighted), "highlightNicks") }
+    }
+
+    func isIgnored(_ nick: String) -> Bool { ignored.contains(nick.lowercased()) }
+    func isHighlighted(_ nick: String) -> Bool { highlighted.contains(nick.lowercased()) }
+    func isMe(_ nick: String) -> Bool { accountName?.lowercased() == nick.lowercased() }
+
+    func setIgnored(_ nick: String, _ on: Bool) {
+        let key = nick.lowercased()
+        if on {
+            ignored.insert(key)
+            lines.removeAll { $0.line.nick.lowercased() == key }
+            pending.removeAll { $0.line.nick.lowercased() == key }
+            items.removeAll {
+                if case .message(let d) = $0 { return d.line.nick.lowercased() == key }
+                return false
+            }
+        } else {
+            ignored.remove(key)
+        }
+    }
+
+    func toggleHighlight(_ nick: String) {
+        let key = nick.lowercased()
+        if highlighted.remove(key) == nil { highlighted.insert(key) }
+    }
+
+    /// Who's said something lately, newest first, each once, with the style
+    /// of their latest line.
+    var recentChatters: [DisplayLine] {
+        var seen = Set<String>(), out: [DisplayLine] = []
+        for d in lines.reversed() where !d.broadcast && !d.line.nick.isEmpty {
+            if seen.insert(d.line.nick.lowercased()).inserted { out.append(d) }
+        }
+        return out
+    }
+
+    /// What someone has said since the app opened, newest first.
+    func said(by nick: String) -> [DisplayLine] {
+        let key = nick.lowercased()
+        return lines.filter { $0.line.nick.lowercased() == key && !$0.broadcast }.reversed()
+    }
+
+    func watching(_ nick: String) -> EmbedRef? { tracker.watching(nick) }
+
+    func style(features: [String]) -> FlairStyle {
+        FlairStyle.resolve(features: features, catalog: flairs, hidden: glorp.hiddenFlairs)
     }
 
     @ObservationIgnored private var mentionPattern: (nick: String, regex: NSRegularExpression?)?

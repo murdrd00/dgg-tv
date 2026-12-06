@@ -7,11 +7,14 @@ import DGGKit
 /// Opened with play/pause; Menu closes it.
 struct SettingsView: View {
     @Bindable var vm: BigscreenViewModel
+    var emotes: EmoteImageStore
     @Binding var chatVisible: Bool
+    /// From someone's card in People or Mentions: go and watch what they are.
+    var onWatch: (EmbedRef) -> Void
     var onClose: () -> Void
 
     private enum Field: Hashable {
-        case account, glorp, showChat, darkenChat, chatSide, chatMode, oled, theme, chatWidth, fontSize
+        case account, glorp, people, mentions, showChat, darkenChat, chatSide, chatMode, oled, theme, chatWidth, fontSize
         case preview, barDelay, latency, minimizeLatency, cropBars, followHosts, about
         case done
     }
@@ -26,6 +29,7 @@ struct SettingsView: View {
     @State private var showingProfile = false
     @State private var keyDraft = ""
     @State private var glorpMenu = false
+    @State private var people: PeopleScreen.Source?
 
     var body: some View {
         HStack(alignment: .top, spacing: 70) {
@@ -53,6 +57,11 @@ struct SettingsView: View {
                 enteringKey = true
             }, onClose: { showingProfile = false })
         }
+        .fullScreenCover(item: $people) { source in
+            PeopleScreen(vm: vm, emotes: emotes, source: source,
+                         onWatch: { ref in people = nil; onWatch(ref) },
+                         onClose: { people = nil })
+        }
         .alert("Glorp sync", isPresented: $glorpMenu) {
             Button("Sync Now") { Task { await vm.glorp.sync() } }
             Button("Disconnect", role: .destructive) { Task { await vm.glorp.disconnect() } }
@@ -61,6 +70,12 @@ struct SettingsView: View {
             Text("Syncing as \(vm.glorp.nick ?? ""). Each setting goes whichever way it last changed.")
         }
         #if DEBUG
+        // Dev hook: straight into People once chat has had a moment.
+        .task {
+            guard ProcessInfo.processInfo.environment["DGGTV_OPEN_PEOPLE"] != nil else { return }
+            try? await Task.sleep(for: .seconds(6))
+            people = .chat
+        }
         // Dev hook: opens on Glorp sync, already waiting for the phone.
         .task {
             guard ProcessInfo.processInfo.environment["DGGTV_GLORP_CONNECT"] != nil else { return }
@@ -166,6 +181,8 @@ struct SettingsView: View {
         switch focus {
         case .account:     return vm.hasLoginKey ? "Profile" : "DGG account"
         case .glorp:       return "Glorp sync"
+        case .people:      return "People"
+        case .mentions:    return "Mentions"
         case .showChat:    return "Show chat"
         case .darkenChat:  return "Darken other embeds' chat"
         case .chatSide:    return "Chat side"
@@ -194,6 +211,11 @@ struct SettingsView: View {
             return "Sign in with a Login Key from destiny.gg, under Profile then "
                  + "Developer. Used for poll votes only."
         case .glorp:           return glorpDetail
+        case .people:
+            return "Everyone who's spoken since the app opened, newest first. Each has their card: "
+                 + "what they're watching, their Membership Card, and Highlight or Ignore."
+        case .mentions:
+            return "Lines that mention you, from polecat.me's chat logs. Each has the sender's card."
         case .showChat:        return "Polls still show with chat hidden."
         case .darkenChat:      return "Dims messages from people watching another embed."
         case .chatSide:        return "Left or right."
@@ -246,6 +268,12 @@ struct SettingsView: View {
                     .focused($focus, equals: .glorp)
             }
             Section("Chat") {
+                ValueRow(label: "People", value: "\(vm.recentChatters.count)") { people = .chat }
+                    .focused($focus, equals: .people)
+                if vm.accountName != nil {
+                    ValueRow(label: "Mentions", value: "") { people = .mentions }
+                        .focused($focus, equals: .mentions)
+                }
                 SwitchRow(label: "Show chat", isOn: $chatVisible)
                     .focused($focus, equals: .showChat)
                 SwitchRow(label: "Darken other embeds' chat", isOn: $vm.darkensOtherEmbeds)

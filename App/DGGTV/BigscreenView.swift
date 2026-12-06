@@ -315,7 +315,13 @@ struct BigscreenView: View {
         // nothing highlighted and Select did nothing. A modal presentation has
         // its own focus environment, so the controls are reachable.
         .fullScreenCover(isPresented: $showSettings) {
-            SettingsView(vm: vm, chatVisible: $chatVisible) {
+            SettingsView(vm: vm, emotes: emotes, chatVisible: $chatVisible, onWatch: { ref in
+                showSettings = false
+                previewTask?.cancel()
+                vm.isWatching = true
+                vm.select(ref)
+                withAnimation(Self.screenChange) { watching = true }
+            }) {
                 showSettings = false
             }
             .onExitCommand { showSettings = false }
@@ -1690,6 +1696,7 @@ struct ChatRailView: View {
         if case .message(let dl) = item {
             let stream = vm.glorp.highlight(dl.line.watching).map { Color(ChatText.uiColor(hex: $0)) }
             let mention = vm.mentionsMe(dl.line)
+                || (vm.isHighlighted(dl.line.nick) && !vm.isMe(dl.line.nick))
             if mention || stream != nil {
                 ZStack(alignment: .leading) {
                     if mention { Color(vm.mentionColor) } else if let stream { stream.opacity(0.18) }

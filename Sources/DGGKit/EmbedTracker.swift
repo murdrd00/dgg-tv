@@ -56,6 +56,15 @@ public final class EmbedTracker: @unchecked Sendable {
         return typed
     }
 
+    /// What someone is watching right now, from the user list or their last
+    /// message. Nicks are matched without regard to case, as chat does.
+    public func watching(_ nick: String) -> EmbedRef? {
+        lock.lock(); defer { lock.unlock() }
+        if let e = watchingByNick[nick] { return e }
+        let key = nick.lowercased()
+        return watchingByNick.first { $0.key.lowercased() == key }?.value
+    }
+
     public func ranked() -> [Entry] {
         lock.lock(); defer { lock.unlock() }
 

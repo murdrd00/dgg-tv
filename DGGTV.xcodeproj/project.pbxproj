@@ -14,6 +14,7 @@
 		1D3AD5565B76350B91DCEAE9 /* AV1Player.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26727D8711D652DE434FE05B /* AV1Player.swift */; };
 		22D87CC8C6E16FC84E576D9C /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A21A367CCFC17D56843CDCBB /* Assets.xcassets */; };
 		2EA1948AD58BABF35112248A /* PlatformIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E622222C72A6B058E00B58 /* PlatformIcon.swift */; };
+		331D2A92FD457CB9F40DEDA5 /* PeopleScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88804CA460E00E0B8832B34D /* PeopleScreen.swift */; };
 		3C36D5190A44740F63354822 /* FMP4.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4672837D96900B41662F8A8 /* FMP4.swift */; };
 		46D20A593A9C94F8C5536F7A /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FE8AED514DAC5FFF29FAD72 /* App.swift */; };
 		5A543047B544A520A05F9586 /* AnimatedEmote.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4DB951FDDA67E8980033CE7 /* AnimatedEmote.swift */; };
@@ -80,6 +81,7 @@
 		6C1C09FDD4F3C34A251C03F8 /* EmoteImageStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmoteImageStore.swift; sourceTree = "<group>"; };
 		6FE8AED514DAC5FFF29FAD72 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
 		87C302D0276FEA18535FF7AD /* BigscreenView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BigscreenView.swift; sourceTree = "<group>"; };
+		88804CA460E00E0B8832B34D /* PeopleScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PeopleScreen.swift; sourceTree = "<group>"; };
 		8D7DA4CB2F81C1AB2B10172F /* DGGTV.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = DGGTV.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		953D70CBF0BF992660644F89 /* LivePlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LivePlayerView.swift; sourceTree = "<group>"; };
 		9D4DE1FD7DECBD9E0D72E85A /* ContentProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentProvider.swift; sourceTree = "<group>"; };
@@ -152,6 +154,7 @@
 				E307F7D7720A3D5DCC04C5BC /* Info.plist */,
 				469CB1FCBD759974148BB2DA /* LineCache.swift */,
 				953D70CBF0BF992660644F89 /* LivePlayerView.swift */,
+				88804CA460E00E0B8832B34D /* PeopleScreen.swift */,
 				E5E622222C72A6B058E00B58 /* PlatformIcon.swift */,
 				4AD8F7269004CB97D43B4066 /* ProfileScreen.swift */,
 				BBFBF0FB6A9DFEE5CD8ABC00 /* RemoteTouchSurface.swift */,
@@ -331,6 +334,7 @@
 				6109F6F360455908DCD20D00 /* HomeView.swift in Sources */,
 				7F350CD5404B45A4B9CC3AD3 /* LineCache.swift in Sources */,
 				DCF1D934C5612160836D2BB7 /* LivePlayerView.swift in Sources */,
+				331D2A92FD457CB9F40DEDA5 /* PeopleScreen.swift in Sources */,
 				2EA1948AD58BABF35112248A /* PlatformIcon.swift in Sources */,
 				D33D16ED47CF4EC593A68356 /* ProfileScreen.swift in Sources */,
 				CC0B5427FE04BC03832E41DB /* RemoteTouchSurface.swift in Sources */,
