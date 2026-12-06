@@ -795,6 +795,21 @@ struct BigscreenView: View {
             barSettled[i] = settled
             if settled, i == vm.top { heldShape = shape }
         }
+        if !settled, i == vm.top { dropHeldShapeSoon() }
+    }
+
+    /// The held shape is only for the moment a stream takes to be looked at.
+    /// If it can't tell for longer (a dark scene, a stalled picture), the
+    /// picture is shown whole, so the layout goes back to fitting that rather
+    /// than a shape it no longer has.
+    @State private var dropHeld: Task<Void, Never>?
+    private func dropHeldShapeSoon() {
+        dropHeld?.cancel()
+        dropHeld = Task {
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled, !barSettled[vm.top] else { return }
+            withAnimation(.easeInOut(duration: 0.6)) { heldShape = nil }
+        }
     }
 
     /// The shape the layout follows: the picture on screen once it's known,

@@ -11,7 +11,8 @@ import CoreVideo
 /// a subtitle in the bottom bar doesn't pull the picture off centre.
 ///
 /// Only solid black counts as bar, never mere darkness, so a dark scene isn't
-/// cropped into. A scene that really is black at its edges can still make the
+/// cropped into: a bar line is black with at most bright things over it, not
+/// shades of dark, and it has to end at a clear edge into the picture. A scene that really is black at its edges can still make the
 /// picture look smaller, never bigger. So the picture used is the largest seen
 /// in the last minute: a brighter frame widens it at once, and it narrows
 /// only once a whole minute has looked smaller, as when the show itself
@@ -184,11 +185,17 @@ final class BarDetector {
         // Black, not dark: a bar is solid black, and a dark scene isn't, however
         // dim. Counting merely dark pixels is what cropped into night scenes.
         // Black is 16 in video range, so 32 allows for the encoder's noise.
-        func black(_ x: Int, _ y: Int) -> Bool {
-            if planar { return px[y * stride + x * lumaBytes + (lumaBytes - 1)] <= 32 }
+        func level(_ x: Int, _ y: Int) -> UInt8 {
+            if planar { return px[y * stride + x * lumaBytes + (lumaBytes - 1)] }
             let p = px + y * stride + x * 4
-            return max(p[0], p[1], p[2]) <= 24
+            return max(p[0], p[1], p[2])
         }
+        let blackTop: UInt8 = planar ? 32 : 24
+        // Above black but still dark: what a dim scene is made of. A bar has
+        // next to none, only the soft edges of a title over it.
+        let dimTop: UInt8 = planar ? 90 : 80
+        func black(_ x: Int, _ y: Int) -> Bool { level(x, y) <= blackTop }
+        func dim(_ x: Int, _ y: Int) -> Bool { let v = level(x, y); return v > blackTop && v <= dimTop }
         // A line is bar when most of it is solid black. Most, not all: a title
         // or a clock in the bar (kiloss's films), or a webcam laid over its
         // corner (Destiny on a laptop), lights the rest. Or when three of its
@@ -197,9 +204,13 @@ final class BarDetector {
         func isBar(_ points: [(Int, Int)]) -> Bool {
             let n = points.count
             guard n > 0 else { return true }
-            var blackCount = 0
-            for (x, y) in points where black(x, y) { blackCount += 1 }
-            if blackCount * 5 >= n * 3 { return true }
+            var blackCount = 0, dimCount = 0
+            for (x, y) in points {
+                if black(x, y) { blackCount += 1 } else if dim(x, y) { dimCount += 1 }
+            }
+            // A dark scene is mostly near-black too, but it's made of shades.
+            // A bar is black, and anything over it (a title, a clock) is bright.
+            if blackCount * 5 >= n * 3, dimCount * 100 <= n * 8 { return true }
             var solid = 0
             for band in 0..<5 {
                 let part = points[(band * n / 5)..<((band + 1) * n / 5)]
@@ -224,6 +235,21 @@ final class BarDetector {
         while right > w / 2, colBar(right) { right -= step }
         // Nearly all dark: a fade or a night scene, which says nothing.
         if top >= h / 2 || left >= w / 2 { return nil }
+        // A real bar ends at a line: black, then picture. Where the picture
+        // just inside is itself mostly dark, there's no line to see, so this
+        // frame can't tell bar from scene and says nothing.
+        func murky(_ points: [(Int, Int)]) -> Bool {
+            guard !points.isEmpty else { return false }
+            var dark = 0
+            for (x, y) in points where level(x, y) <= dimTop { dark += 1 }
+            return dark * 10 >= points.count * 7
+        }
+        let rows = { (y: Int) in Swift.stride(from: 0, to: w, by: step).map { ($0, y) } }
+        let cols = { (x: Int) in Swift.stride(from: top, through: bottom, by: step).map { (x, $0) } }
+        if top > 0, murky(rows(top)) { return nil }
+        if bottom < h - 1, murky(rows(bottom)) { return nil }
+        if left > 0, murky(cols(left)) { return nil }
+        if right < w - 1, murky(cols(right)) { return nil }
         // Matching pairs, the thinner of each.
         var vBar = min(top, h - 1 - bottom), hBar = min(left, w - 1 - right)
         // Any real bar counts, however thin (kiloss sends 3% a side, Destiny's
