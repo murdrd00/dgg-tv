@@ -235,14 +235,16 @@ final class BarDetector {
         while right > w / 2, colBar(right) { right -= step }
         // Nearly all dark: a fade or a night scene, which says nothing.
         if top >= h / 2 || left >= w / 2 { return nil }
-        // A real bar ends at a line: black, then picture. Where the picture
-        // just inside is itself mostly dark, there's no line to see, so this
-        // frame can't tell bar from scene and says nothing.
+        // A real bar ends at a line: solid black, then picture. A dark film
+        // can have plenty of real black in it too, so the picture's first
+        // line only has to be some way off solid: a fifth of it not black.
+        // Where it's nearer solid than that, black fades into the scene
+        // rather than ending, and this frame can't tell bar from scene.
         func murky(_ points: [(Int, Int)]) -> Bool {
             guard !points.isEmpty else { return false }
             var dark = 0
-            for (x, y) in points where level(x, y) <= dimTop { dark += 1 }
-            return dark * 10 >= points.count * 7
+            for (x, y) in points where black(x, y) { dark += 1 }
+            return dark * 5 > points.count * 4
         }
         let rows = { (y: Int) in Swift.stride(from: 0, to: w, by: step).map { ($0, y) } }
         let cols = { (x: Int) in Swift.stride(from: top, through: bottom, by: step).map { (x, $0) } }
