@@ -821,7 +821,11 @@ struct BigscreenView: View {
     /// The shape the layout follows: the picture on screen once it's known,
     /// and until then the last one that was.
     private var layoutShape: CGFloat? {
-        barSettled[vm.top] ? barShapes[vm.top] : heldShape
+        #if DEBUG
+        // Dev hook: lays out as if a scope film were on, to test chat under it.
+        if let s = ProcessInfo.processInfo.environment["DGGTV_FAKE_SHAPE"].flatMap(Double.init) { return s }
+        #endif
+        return barSettled[vm.top] ? barShapes[vm.top] : heldShape
     }
 
     /// Chat's width as drawn. Beside a cropped picture whose shape is close
@@ -1438,6 +1442,12 @@ struct ChatRailView: View {
     var compact = false
     /// Against the screen's edge rather than inside a panel.
     var flush = false
+    /// Following live chat scrolls to the bottom edge, never to a line by id.
+    /// Scrolling a lazy stack to a line has SwiftUI estimate every row above
+    /// it, and in the short wide strip under a film those estimates never
+    /// settled: the TV spun in layout, chat froze and the remote went dead
+    /// while the film played on (hang reports, Dec 2026).
+    @State private var position = ScrollPosition(edge: .bottom)
 
     private var header: some View {
         HStack(spacing: 10) {
@@ -1564,8 +1574,8 @@ struct ChatRailView: View {
                 // The card above chat going away makes this taller all at once.
                 // Without this, chat sits out of place until the next message.
                 .onGeometryChange(for: CGFloat.self, of: \.size.height) { _, _ in
-                    guard autoscroll, let id = vm.items.last?.id else { return }
-                    proxy.scrollTo(id, anchor: .bottom)
+                    guard autoscroll, !vm.items.isEmpty else { return }
+                    position.scrollTo(edge: .bottom)
                 }
                 // Scrolled at all when the card above went, the position stayed
                 // where it was and left empty space under the newest line.
@@ -1574,15 +1584,16 @@ struct ChatRailView: View {
                     g.contentSize.height > g.containerSize.height
                         && g.contentOffset.y + g.containerSize.height > g.contentSize.height + g.contentInsets.bottom + 2
                 } action: { _, pastEnd in
-                    guard pastEnd, let id = vm.items.last?.id else { return }
-                    proxy.scrollTo(id, anchor: .bottom)
+                    guard pastEnd, !vm.items.isEmpty else { return }
+                    position.scrollTo(edge: .bottom)
                 }
                 .onChange(of: vm.items.last?.id) { _, id in
-                    guard let id, autoscroll else { return }
+                    guard id != nil, autoscroll else { return }
                     // No animation: an animated scroll that restarts several
                     // times a second is what makes the text jump and settle.
-                    proxy.scrollTo(id, anchor: .bottom)
+                    position.scrollTo(edge: .bottom)
                 }
+                .scrollPosition($position)
                 .scrollIndicators(.hidden)
                 // tvOS doesn't clip a scroll view, so lines scrolled past the
                 // top drew on behind the connected count and the cards.
@@ -1606,9 +1617,7 @@ struct ChatRailView: View {
                     }
                 }
                 .onChange(of: autoscroll) { _, following in
-                    if following, let id = vm.items.last?.id {
-                        proxy.scrollTo(id, anchor: .bottom)
-                    }
+                    if following { position.scrollTo(edge: .bottom) }
                 }
             }
         }
