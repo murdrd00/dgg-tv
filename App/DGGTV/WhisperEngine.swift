@@ -35,6 +35,8 @@ final class WhisperEngine: @unchecked Sendable {
     private var samples: [Float] = []
     private var start: Double?
     private var words: (@Sendable ([CaptionWord]) -> Void)?
+    /// The last few words sent, to catch a word repeated across a cut.
+    private var lastSent: [String] = []
 
     /// Loads the model, which takes a moment: call it off the main thread.
     init?(model: URL) {
@@ -127,8 +129,14 @@ final class WhisperEngine: @unchecked Sendable {
         p.token_timestamps = true
         p.suppress_blank = true
         p.no_speech_thold = 0.6
-        // One pass: retrying at higher temperatures costs more than it gains here.
-        p.temperature_inc = 0
+        // Each piece on its own. Handing Whisper the last piece's words kept
+        // a stuck loop going from one piece to the next ("Tesla" 40 times).
+        p.no_context = true
+        // A piece that comes out looping or unsure is decoded again, a little
+        // less predictably. The A12 has the time: a piece takes a tenth of it.
+        p.temperature_inc = 0.2
+        // No one says more than about five tokens a second; a loop does.
+        p.max_tokens = Int32(piece.count * 5 / Self.rate + 8)
         // Only as much of Whisper's 30-second window as the piece fills,
         // which is most of the speed-up on a small processor.
         p.audio_ctx = Int32(min(1500, piece.count * 50 / Self.rate + 64))
@@ -153,7 +161,45 @@ final class WhisperEngine: @unchecked Sendable {
                                          end: time + Double(max(data.t1, data.t0)) / 100))
             }
         }
-        if !found.isEmpty { words?(found) }
+        let (kept, spoken) = Self.withoutRepeats(found, after: lastSent)
+        guard !kept.isEmpty else { return }
+        lastSent = Array((lastSent + spoken).suffix(4))
+        words?(kept)
+    }
+
+    /// A word as spoken, for comparing: "Tesla," and " tesla" are the same.
+    static func plain(_ text: String) -> String {
+        String(text.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
+    }
+
+    /// Whisper's habit of looping: a word or phrase (up to four words, as
+    /// whole words) said more than twice in a row is cut back to twice, and
+    /// the first words of a piece go if they only repeat the end of the last.
+    /// Returns what's kept, and its words in `plain` form.
+    static func withoutRepeats(_ pieces: [CaptionWord], after before: [String]) -> ([CaptionWord], [String]) {
+        // Tokens into words, so a phrase is compared word for word.
+        var words: [[CaptionWord]] = []
+        for p in pieces {
+            if p.text.hasPrefix(" ") || words.isEmpty { words.append([p]) } else { words[words.count - 1].append(p) }
+        }
+        let key = { (w: [CaptionWord]) in plain(w.map(\.text).joined()) }
+        var kept: [[CaptionWord]] = []
+        for word in words {
+            kept.append(word)
+            for n in 1...4 where kept.count >= n * 3 {
+                let tail = kept.suffix(n * 3).map(key)
+                if tail[0..<n] == tail[n..<(2 * n)], tail[n..<(2 * n)] == tail[(2 * n)...] {
+                    kept.removeLast(n)
+                    break
+                }
+            }
+        }
+        for k in stride(from: min(3, before.count, kept.count), through: 1, by: -1)
+        where Array(before.suffix(k)) == kept.prefix(k).map(key) {
+            kept.removeFirst(k)
+            break
+        }
+        return (kept.flatMap { $0 }, kept.map(key))
     }
 
     // MARK: - The model
