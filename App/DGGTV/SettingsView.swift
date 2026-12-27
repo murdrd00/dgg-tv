@@ -234,14 +234,15 @@ struct SettingsView: View {
         case .cropBars:        return "With chat pinned, zooms in when a stream has black bars built in, like a 4:3 show sent as widescreen. Chat widens or narrows a little when that lets the picture fit exactly, and moves underneath a wide film."
         case .captions:
             return "Live English captions under the picture, made on this Apple TV from the stream's sound. "
-                 + "The first time, Apple downloads its speech model. Not for AV1 streams."
+                 + "The first time, a speech model downloads (about 40 MB on older TVs). Not for AV1 streams."
         case .followHosts:
             return "Switches when the mods host something or Destiny goes live. "
                  + "Ask offers it first."
         case .about:
             return "Unofficial fan app by murdrd. Version \(version). Scan for the source.\n\n"
                  + "Glorp sync by StrawWaffle, github.com/StrawWaffle/glorp.\n\n"
-                 + "AV1 playback uses dav1d, © 2018-2019 VideoLAN and dav1d authors, BSD 2-Clause licence."
+                 + "AV1 playback uses dav1d, © 2018-2019 VideoLAN and dav1d authors, BSD 2-Clause licence.\n\n"
+                 + "Captions can use whisper.cpp, © 2023-2026 The ggml authors, and OpenAI's Whisper model, MIT licence."
         case .done, nil:       return "Or press Menu."
         }
     }

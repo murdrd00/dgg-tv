@@ -6,19 +6,19 @@ import SwiftUI
 /// Live captions, made on the TV from the stream's own sound.
 ///
 /// AVPlayer hands over the decoded audio as it buffers it, which is ahead of
-/// what's on screen (`AVPlayerItemSampleBufferOutput`, tvOS 27). Apple's
-/// on-device recognizer turns that into words with times, so each word can be
-/// shown when the picture reaches it rather than late. Apple downloads the
-/// speech model itself, once, the first time captions are turned on.
+/// what's on screen (`AVPlayerItemSampleBufferOutput`, tvOS 27). A recognizer
+/// on the TV turns that into words with times, so each word shows when the
+/// picture reaches it, or as soon as it's ready if that's later. Apple's
+/// recognizer where the TV can run it, Whisper where it can't (an A12); either
+/// downloads its model once, the first time captions are on.
 @MainActor @Observable
 final class Captions {
     enum State: Equatable {
         case off
-        /// This Apple TV can't run Apple's recognizer.
-        case unsupported
         /// Reading AVPlayer's audio needs tvOS 27.
         case needsNewerTV
         case downloading(Double)
+        case loading
         case listening
         case failed(String)
     }
@@ -27,16 +27,19 @@ final class Captions {
     /// The words to show now, at most two short lines.
     private(set) var text = ""
 
-    private struct Word { let text: String; let start: Double; let end: Double }
+    /// A word, and until when it may hold the screen: a few seconds past when
+    /// it was said, or past when it arrived if it came late.
+    private struct Shown { let word: CaptionWord; let until: Double }
 
     @ObservationIgnored private weak var item: AVPlayerItem?
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var tick: Task<Void, Never>?
     /// Words the recognizer has settled on, oldest first.
-    @ObservationIgnored private var settled: [Word] = []
-    /// Its current guess at the words after those, replaced as it hears more.
-    @ObservationIgnored private var guessing: [Word] = []
+    @ObservationIgnored private var settled: [Shown] = []
+    /// Apple's current guess at the words after those, replaced as it hears more.
+    @ObservationIgnored private var guessing: [Shown] = []
     @ObservationIgnored private let playhead = Playhead()
+    @ObservationIgnored private var whisper: WhisperEngine?
 
     /// Captions `item`, or stops with nil. The same item again changes nothing.
     func follow(_ item: AVPlayerItem?) {
@@ -45,7 +48,8 @@ final class Captions {
         guard let item else { return }
         self.item = item
         work = Task {
-            if #available(tvOS 27, *) { await run(item) } else { state = .needsNewerTV }
+            guard #available(tvOS 27, *) else { state = .needsNewerTV; return }
+            if SpeechTranscriber.isAvailable { await runApple(item) } else { await runWhisper(item) }
         }
         tick = Task { [weak self] in
             while !Task.isCancelled {
@@ -65,10 +69,43 @@ final class Captions {
     }
 
     @available(tvOS 27, *)
-    private func run(_ item: AVPlayerItem) async {
-        guard SpeechTranscriber.isAvailable else { state = .unsupported; return }
+    private func runWhisper(_ item: AVPlayerItem) async {
+        do {
+            state = .downloading(0)
+            let model = try await WhisperEngine.model { done in
+                Task { @MainActor [weak self] in
+                    if case .downloading = self?.state { self?.state = .downloading(done) }
+                }
+            }
+            guard !Task.isCancelled else { return }
+            state = .loading
+            // Kept between streams: loading it again costs a second or two.
+            if whisper == nil {
+                whisper = await Task.detached { WhisperEngine(model: model) }.value
+            }
+            guard let engine = whisper else { state = .failed("the speech model didn't load"); return }
+            guard !Task.isCancelled else { return }
+            engine.onWords { words in
+                Task { @MainActor [weak self] in self?.add(words, final: true) }
+            }
+
+            let output = Self.output(for: item, as: WhisperEngine.format)
+            defer { item.remove(output) }
+            state = .listening
+            await Self.read(output, as: WhisperEngine.format, playhead: playhead) { pcm, time in
+                engine.append(pcm, at: time)
+            }
+        } catch is CancellationError {
+        } catch {
+            guard !Task.isCancelled else { return }
+            state = .failed(error.localizedDescription)
+        }
+    }
+
+    @available(tvOS 27, *)
+    private func runApple(_ item: AVPlayerItem) async {
         guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: "en-US")) else {
-            state = .unsupported; return
+            await runWhisper(item); return
         }
         let transcriber = SpeechTranscriber(locale: locale, transcriptionOptions: [],
                                             reportingOptions: [.volatileResults, .fastResults],
@@ -89,13 +126,10 @@ final class Captions {
             }
             guard !Task.isCancelled else { return }
             guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else {
-                state = .unsupported; return
+                await runWhisper(item); return
             }
 
-            let config = AVPlayerItemSampleBufferOutputAudioConfiguration()
-            config.requestedAudioFormat = format.formatDescription
-            let output = AVPlayerItemSampleBufferOutput(configuration: config)
-            item.add(output)
+            let output = Self.output(for: item, as: format)
             defer { item.remove(output) }
 
             let (input, feed) = AsyncStream.makeStream(of: AnalyzerInput.self, bufferingPolicy: .bufferingNewest(400))
@@ -106,7 +140,9 @@ final class Captions {
             state = .listening
 
             let reader = Task.detached { [playhead] in
-                await Self.read(output, into: feed, as: format, playhead: playhead)
+                await Self.read(output, as: format, playhead: playhead) { pcm, time in
+                    feed.yield(AnalyzerInput(buffer: pcm, bufferStartTime: time))
+                }
             }
             defer { reader.cancel(); feed.finish() }
 
@@ -121,16 +157,25 @@ final class Captions {
         }
     }
 
+    @available(tvOS 27, *)
+    private static func output(for item: AVPlayerItem, as format: AVAudioFormat) -> AVPlayerItemSampleBufferOutput {
+        let config = AVPlayerItemSampleBufferOutputAudioConfiguration()
+        config.requestedAudioFormat = format.formatDescription
+        let output = AVPlayerItemSampleBufferOutput(configuration: config)
+        item.add(output)
+        return output
+    }
+
     /// Pulls the stream's audio, keeps it in the recognizer's format, and
     /// passes it on with the stream's own times. Stays at most 20 seconds
     /// ahead of the picture, which is more than a stream buffers anyway.
     @available(tvOS 27, *)
-    nonisolated private static func read(_ output: AVPlayerItemSampleBufferOutput,
-                                         into feed: AsyncStream<AnalyzerInput>.Continuation,
-                                         as format: AVAudioFormat, playhead: Playhead) async {
+    nonisolated private static func read(_ output: AVPlayerItemSampleBufferOutput, as format: AVAudioFormat,
+                                         playhead: Playhead,
+                                         to deliver: (AVAudioPCMBuffer, CMTime) -> Void) async {
         var converter: AVAudioConverter?
         while !Task.isCancelled, let next = await output.nextSampleBuffer() {
-            let input: AnalyzerInput? = next.sampleBuffer.withUnsafeSampleBuffer { buffer in
+            let got: (AVAudioPCMBuffer, CMTime)? = next.sampleBuffer.withUnsafeSampleBuffer { buffer in
                 let frames = CMSampleBufferGetNumSamples(buffer)
                 guard frames > 0, let description = CMSampleBufferGetFormatDescription(buffer) else { return nil }
                 let source = AVAudioFormat(cmAudioFormatDescription: description)
@@ -139,14 +184,14 @@ final class Captions {
                 guard CMSampleBufferCopyPCMDataIntoAudioBufferList(
                     buffer, at: 0, frameCount: Int32(frames), into: pcm.mutableAudioBufferList) == noErr else { return nil }
                 let start = CMSampleBufferGetPresentationTimeStamp(buffer)
-                if source == format { return AnalyzerInput(buffer: pcm, bufferStartTime: start) }
+                if source == format { return (pcm, start) }
                 if converter?.inputFormat != source { converter = AVAudioConverter(from: source, to: format) }
                 guard let converter, let converted = Self.convert(pcm, with: converter) else { return nil }
-                return AnalyzerInput(buffer: converted, bufferStartTime: start)
+                return (converted, start)
             }
-            if let input {
-                feed.yield(input)
-                let at = input.bufferStartTime?.seconds ?? 0
+            if let (pcm, start) = got {
+                deliver(pcm, start)
+                let at = start.seconds
                 while !Task.isCancelled, at.isFinite, at - playhead.seconds > 20 {
                     try? await Task.sleep(for: .milliseconds(250))
                 }
@@ -170,23 +215,25 @@ final class Captions {
     }
 
     private func take(_ result: SpeechTranscriber.Result) {
-        var words: [Word] = []
+        var words: [CaptionWord] = []
         for run in result.text.runs {
-            // Kept with its own spacing, so punctuation joins up as spoken.
             let piece = String(result.text[run.range].characters)
             guard !piece.trimmingCharacters(in: .whitespaces).isEmpty else { continue }
             let range = run.audioTimeRange ?? result.range
-            words.append(Word(text: piece, start: range.start.seconds, end: range.end.seconds))
+            words.append(CaptionWord(text: piece, start: range.start.seconds, end: range.end.seconds))
         }
         let isFinal = result.resultsFinalizationTime >= result.range.end
         if isFinal {
-            let from = result.range.start.seconds
-            settled.removeAll { $0.start >= from }
-            settled.append(contentsOf: words)
-            guessing.removeAll { $0.start < result.range.end.seconds }
-        } else {
-            guessing = words
+            settled.removeAll { $0.word.start >= result.range.start.seconds }
+            guessing.removeAll { $0.word.start < result.range.end.seconds }
         }
+        add(words, final: isFinal)
+    }
+
+    private func add(_ words: [CaptionWord], final: Bool) {
+        let now = playhead.seconds
+        let shown = words.map { Shown(word: $0, until: max($0.end, now) + 3) }
+        if final { settled.append(contentsOf: shown) } else { guessing = shown }
         if settled.count > 400 { settled.removeFirst(settled.count - 300) }
     }
 
@@ -197,14 +244,14 @@ final class Captions {
         let now = item.currentTime().seconds
         guard now.isFinite else { return }
         playhead.seconds = now
-        let heard = (settled + guessing).filter { $0.start <= now && $0.start > now - 8 }
-        guard let last = heard.last, last.end > now - 3 else {
+        let heard = (settled + guessing).filter { $0.word.start <= now && $0.until > now - 5 }
+        guard heard.contains(where: { $0.until > now }) else {
             if !text.isEmpty { text = "" }
             return
         }
         var line = ""
-        for word in heard.reversed() {
-            let longer = word.text + line
+        for shown in heard.reversed() {
+            let longer = shown.word.text + line
             if longer.count > 84 { break }
             line = longer
         }
@@ -252,9 +299,9 @@ struct CaptionView: View {
 
     private var message: String? {
         switch captions.state {
-        case .unsupported: return "Captions aren't available on this Apple TV"
         case .needsNewerTV: return "Captions need tvOS 27"
         case .downloading(let done): return "Downloading captions… \(Int(done * 100))%"
+        case .loading: return "Starting captions…"
         case .failed(let why): return "Captions stopped: \(why)"
         case .off, .listening: return nil
         }

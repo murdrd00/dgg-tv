@@ -18,6 +18,9 @@ targets:
       # Software AV1 for AngelThump, built by Vendor/dav1d/build.sh.
       - framework: Vendor/Dav1dKit.xcframework
         embed: false
+      # Captions where Apple's recognizer won't run, built by Vendor/whisper/build.sh.
+      - framework: Vendor/WhisperLib.xcframework
+        embed: false
     info:
       path: App/DGGTV/Info.plist
       properties:

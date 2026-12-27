@@ -31,6 +31,7 @@
 		8799F2BD59D5E1AC212904BF /* GlorpSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64B16C25A1F58A425FBE6402 /* GlorpSync.swift */; };
 		8EC3052D8289677E649F3456 /* ContentProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D4DE1FD7DECBD9E0D72E85A /* ContentProvider.swift */; };
 		910371AC707CEAE730292736 /* ChatLineLabel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B331D49C86B36B1EDC8BDE01 /* ChatLineLabel.swift */; };
+		B7EAC6A58766B29D65782AE2 /* WhisperEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC6D905FA10338FED193DE99 /* WhisperEngine.swift */; };
 		BF5FFE476A9EC97E2E8EA6A3 /* DGGKit in Frameworks */ = {isa = PBXBuildFile; productRef = 769F044DEAD31572B3F57B55 /* DGGKit */; };
 		CC0B5427FE04BC03832E41DB /* RemoteTouchSurface.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBFBF0FB6A9DFEE5CD8ABC00 /* RemoteTouchSurface.swift */; };
 		CD1948FCF4560BA446E38F4E /* TVServices.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = EDA44B68CBCAD035DBAC1B9D /* TVServices.framework */; };
@@ -40,6 +41,7 @@
 		E32D0BE6CAAF768484F3FADE /* BarDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14DDC22A50CD1E78F64BCACD /* BarDetector.swift */; };
 		ECE9E898670ECB3600F34A32 /* AV1Decoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A7E43F85B15B193EF3E521A /* AV1Decoder.swift */; };
 		FDC1D4B3E7DEFF4B21C5DF7E /* ChatTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B884749019AB047C733DF40 /* ChatTheme.swift */; };
+		FEAED4BFBB49A3605BD9E165 /* WhisperLib.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 4155F39E3C3B4CC2F857457A /* WhisperLib.xcframework */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -74,6 +76,7 @@
 		26727D8711D652DE434FE05B /* AV1Player.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AV1Player.swift; sourceTree = "<group>"; };
 		2A7E43F85B15B193EF3E521A /* AV1Decoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AV1Decoder.swift; sourceTree = "<group>"; };
 		3D9FDC1B9A0C39D7DC5F5451 /* Captions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Captions.swift; sourceTree = "<group>"; };
+		4155F39E3C3B4CC2F857457A /* WhisperLib.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = WhisperLib.xcframework; path = Vendor/WhisperLib.xcframework; sourceTree = "<group>"; };
 		469CB1FCBD759974148BB2DA /* LineCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LineCache.swift; sourceTree = "<group>"; };
 		4AD8F7269004CB97D43B4066 /* ProfileScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileScreen.swift; sourceTree = "<group>"; };
 		5B884749019AB047C733DF40 /* ChatTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatTheme.swift; sourceTree = "<group>"; };
@@ -98,6 +101,7 @@
 		C3A0E20D15EAB717FF18D3DE /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
 		C7CCC850C50296E7F55B7D88 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		D4672837D96900B41662F8A8 /* FMP4.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FMP4.swift; sourceTree = "<group>"; };
+		DC6D905FA10338FED193DE99 /* WhisperEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhisperEngine.swift; sourceTree = "<group>"; };
 		E307F7D7720A3D5DCC04C5BC /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		E5E622222C72A6B058E00B58 /* PlatformIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlatformIcon.swift; sourceTree = "<group>"; };
 		EDA44B68CBCAD035DBAC1B9D /* TVServices.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = TVServices.framework; path = System/Library/Frameworks/TVServices.framework; sourceTree = SDKROOT; };
@@ -111,6 +115,7 @@
 			files = (
 				BF5FFE476A9EC97E2E8EA6A3 /* DGGKit in Frameworks */,
 				732E80A0B78E7EE762B79E66 /* Dav1dKit.xcframework in Frameworks */,
+				FEAED4BFBB49A3605BD9E165 /* WhisperLib.xcframework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -164,6 +169,7 @@
 				ACB5CB2C7EEEAF3FD18D7710 /* SettingRows.swift */,
 				B5F990A51C3C22518767FC37 /* SettingsView.swift */,
 				5C6BE6C89C95E5FF1196CF30 /* StreamStill.swift */,
+				DC6D905FA10338FED193DE99 /* WhisperEngine.swift */,
 				02CC286E8A87713DE62F40BC /* AV1 */,
 			);
 			name = DGGTV;
@@ -213,6 +219,7 @@
 			children = (
 				F37EAAEC195831133C432719 /* Dav1dKit.xcframework */,
 				EDA44B68CBCAD035DBAC1B9D /* TVServices.framework */,
+				4155F39E3C3B4CC2F857457A /* WhisperLib.xcframework */,
 			);
 			name = Frameworks;
 			sourceTree = "<group>";
@@ -345,6 +352,7 @@
 				77260288B22D776CAAE33062 /* SettingRows.swift in Sources */,
 				813DC213BC86F108A1989261 /* SettingsView.swift in Sources */,
 				D66BF870FBA39E776CC46918 /* StreamStill.swift in Sources */,
+				B7EAC6A58766B29D65782AE2 /* WhisperEngine.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
