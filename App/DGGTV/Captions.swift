@@ -304,6 +304,7 @@ private final class Playhead: @unchecked Sendable {
 /// A steady box, left-aligned, so the eye stays put while lines roll up.
 struct CaptionView: View {
     let captions: Captions
+    private static let row: CGFloat = 44
 
     var body: some View {
         VStack {
@@ -312,16 +313,20 @@ struct CaptionView: View {
                 box { Text(message).foregroundStyle(.white.opacity(0.75)) }
             } else if !captions.lines.isEmpty {
                 box {
-                    VStack(alignment: .leading, spacing: 2) {
+                    // Two fixed rows, filled from the bottom. Rolling up moves
+                    // everything together: the top line slides out past the
+                    // box's top edge, which hides it, so lines never overlap.
+                    VStack(alignment: .leading, spacing: 0) {
                         ForEach(captions.lines) { line in
                             Text(line.text)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.7)
+                                .frame(width: 760, height: Self.row, alignment: .leading)
                                 .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity),
-                                                        removal: .opacity))
+                                                        removal: .move(edge: .top).combined(with: .opacity)))
                         }
                     }
-                    .frame(width: 760, alignment: .leading)
+                    .frame(width: 760, height: Self.row * 2, alignment: .bottomLeading)
                     .clipped()
                 }
             }

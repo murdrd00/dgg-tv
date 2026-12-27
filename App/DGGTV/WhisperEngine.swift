@@ -163,7 +163,7 @@ final class WhisperEngine: @unchecked Sendable {
         }
         let (kept, spoken) = Self.withoutRepeats(found, after: lastSent)
         guard !kept.isEmpty else { return }
-        lastSent = Array((lastSent + spoken).suffix(4))
+        lastSent = Array((lastSent + spoken).suffix(16))
         words?(kept)
     }
 
@@ -172,9 +172,10 @@ final class WhisperEngine: @unchecked Sendable {
         String(text.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
     }
 
-    /// Whisper's habit of looping: a word or phrase (up to four words, as
-    /// whole words) said more than twice in a row is cut back to twice, and
-    /// the first words of a piece go if they only repeat the end of the last.
+    /// Whisper's habit of looping: a word or short phrase said more than twice
+    /// in a row is cut back to twice, a phrase of four to eight words said
+    /// twice in a row is cut back to once, and the first words of a piece go
+    /// if they only repeat the end of the last.
     /// Returns what's kept, and its words in `plain` form.
     static func withoutRepeats(_ pieces: [CaptionWord], after before: [String]) -> ([CaptionWord], [String]) {
         // Tokens into words, so a phrase is compared word for word.
@@ -183,13 +184,23 @@ final class WhisperEngine: @unchecked Sendable {
             if p.text.hasPrefix(" ") || words.isEmpty { words.append([p]) } else { words[words.count - 1].append(p) }
         }
         let key = { (w: [CaptionWord]) in plain(w.map(\.text).joined()) }
+        // Checked against the words already sent too, since a loop often
+        // runs on from one piece into the next. Only new words are dropped.
+        var spoken = before
         var kept: [[CaptionWord]] = []
         for word in words {
             kept.append(word)
-            for n in 1...4 where kept.count >= n * 3 {
-                let tail = kept.suffix(n * 3).map(key)
-                if tail[0..<n] == tail[n..<(2 * n)], tail[n..<(2 * n)] == tail[(2 * n)...] {
+            spoken.append(key(word))
+            for n in 1...8 where kept.count >= n {
+                // A few words can fairly come twice ("very very"); a longer
+                // phrase straight after itself is a loop.
+                let times = n <= 3 ? 3 : 2
+                guard spoken.count >= n * times else { continue }
+                let tail = Array(spoken.suffix(n * times))
+                let first = tail[0..<n]
+                if (1..<times).allSatisfy({ tail[($0 * n)..<($0 * n + n)].elementsEqual(first) }) {
                     kept.removeLast(n)
+                    spoken.removeLast(n)
                     break
                 }
             }
