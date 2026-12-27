@@ -24,22 +24,35 @@ final class Captions {
     }
 
     private(set) var state: State = .off
-    /// The words to show now, at most two short lines.
-    private(set) var text = ""
+    /// What's on screen: up to two lines, rolling up like TV captions. Words
+    /// join the bottom line as they're said; a full line moves up and a new
+    /// one starts, so nothing already shown moves sideways or rewraps.
+    private(set) var lines: [Line] = []
 
-    /// A word, and until when it may hold the screen: a few seconds past when
-    /// it was said, or past when it arrived if it came late.
-    private struct Shown { let word: CaptionWord; let until: Double }
+    struct Line: Identifiable, Equatable { let id: Int; var text: String }
+
+    /// Longest line, in characters, so a line never wraps in the box.
+    private static let lineLength = 38
+    /// A pause this long in speech starts a new line.
+    private static let pauseBreak = 1.5
+    /// Quiet this long clears the box.
+    private static let quietClear = 4.0
 
     @ObservationIgnored private weak var item: AVPlayerItem?
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var tick: Task<Void, Never>?
     /// Words the recognizer has settled on, oldest first.
-    @ObservationIgnored private var settled: [Shown] = []
+    @ObservationIgnored private var settled: [CaptionWord] = []
     /// Apple's current guess at the words after those, replaced as it hears more.
-    @ObservationIgnored private var guessing: [Shown] = []
+    @ObservationIgnored private var guessing: [CaptionWord] = []
     @ObservationIgnored private let playhead = Playhead()
     @ObservationIgnored private var whisper: WhisperEngine?
+    /// The stream time of the last word placed on screen, and when it ended.
+    @ObservationIgnored private var placedThrough = -Double.infinity
+    @ObservationIgnored private var lastEnd = -Double.infinity
+    /// Stream time when a word was last placed, for late arrivals.
+    @ObservationIgnored private var lastPlacedAt = -Double.infinity
+    @ObservationIgnored private var nextLineID = 0
 
     /// Captions `item`, or stops with nil. The same item again changes nothing.
     func follow(_ item: AVPlayerItem?) {
@@ -64,7 +77,8 @@ final class Captions {
         tick?.cancel(); tick = nil
         item = nil
         settled = []; guessing = []
-        text = ""
+        lines = []
+        placedThrough = -.infinity; lastEnd = -.infinity; lastPlacedAt = -.infinity
         state = .off
     }
 
@@ -224,39 +238,54 @@ final class Captions {
         }
         let isFinal = result.resultsFinalizationTime >= result.range.end
         if isFinal {
-            settled.removeAll { $0.word.start >= result.range.start.seconds }
-            guessing.removeAll { $0.word.start < result.range.end.seconds }
+            settled.removeAll { $0.start >= result.range.start.seconds }
+            guessing.removeAll { $0.start < result.range.end.seconds }
         }
         add(words, final: isFinal)
     }
 
+    /// Whole words: a piece without a leading space (the rest of a word, or
+    /// punctuation) joins the one before it, so a line never splits a word.
     private func add(_ words: [CaptionWord], final: Bool) {
-        let now = playhead.seconds
-        let shown = words.map { Shown(word: $0, until: max($0.end, now) + 3) }
-        if final { settled.append(contentsOf: shown) } else { guessing = shown }
+        var whole: [CaptionWord] = []
+        for w in words {
+            if let last = whole.last, !w.text.hasPrefix(" ") {
+                whole[whole.count - 1] = CaptionWord(text: last.text + w.text, start: last.start, end: w.end)
+            } else {
+                whole.append(w)
+            }
+        }
+        // Only words the recognizer has settled on go on screen: Apple's
+        // passing guesses would make shown words change under the reader.
+        guard final else { guessing = whole; return }
+        settled.append(contentsOf: whole)
         if settled.count > 400 { settled.removeFirst(settled.count - 300) }
     }
 
-    /// What's been said up to the picture, the last couple of lines of it.
-    /// Goes blank after a few quiet seconds.
+    /// Places each word on screen as the picture reaches it.
     private func refresh() {
         guard let item else { return }
         let now = item.currentTime().seconds
         guard now.isFinite else { return }
         playhead.seconds = now
-        let heard = (settled + guessing).filter { $0.word.start <= now && $0.until > now - 5 }
-        guard heard.contains(where: { $0.until > now }) else {
-            if !text.isEmpty { text = "" }
-            return
+        var changed = lines
+        for word in settled where word.start > placedThrough && word.start <= now {
+            let piece = word.text
+            let pause = word.start - lastEnd > Self.pauseBreak
+            if changed.isEmpty || pause && !(changed.last!.text.isEmpty)
+                || changed.last!.text.count + piece.count > Self.lineLength {
+                changed.append(Line(id: nextLineID, text: piece.trimmingCharacters(in: .whitespaces)))
+                nextLineID += 1
+                if changed.count > 2 { changed.removeFirst(changed.count - 2) }
+            } else {
+                changed[changed.count - 1].text += piece
+            }
+            placedThrough = word.start
+            lastEnd = word.end
+            lastPlacedAt = now
         }
-        var line = ""
-        for shown in heard.reversed() {
-            let longer = shown.word.text + line
-            if longer.count > 84 { break }
-            line = longer
-        }
-        line = line.trimmingCharacters(in: .whitespaces)
-        if line != text { text = line }
+        if !changed.isEmpty, now - max(lastEnd, lastPlacedAt) > Self.quietClear { changed = [] }
+        if changed != lines { lines = changed }
     }
 }
 
@@ -272,29 +301,45 @@ private final class Playhead: @unchecked Sendable {
 
 
 /// The words, low over the picture, or what's keeping them from showing.
+/// A steady box, left-aligned, so the eye stays put while lines roll up.
 struct CaptionView: View {
     let captions: Captions
 
     var body: some View {
-        let shown = message ?? captions.text
         VStack {
             Spacer(minLength: 0)
-            if !shown.isEmpty {
-                Text(shown)
-                    .font(.system(size: 34, weight: .semibold))
-                    .foregroundStyle(message == nil ? .white : .white.opacity(0.75))
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
-                    .padding(.horizontal, 22)
-                    .padding(.vertical, 10)
-                    .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 12))
-                    .frame(maxWidth: 1100)
-                    .padding(.bottom, 70)
-                    .transition(.opacity)
+            if let message {
+                box { Text(message).foregroundStyle(.white.opacity(0.75)) }
+            } else if !captions.lines.isEmpty {
+                box {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(captions.lines) { line in
+                            Text(line.text)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                                .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity),
+                                                        removal: .opacity))
+                        }
+                    }
+                    .frame(width: 760, alignment: .leading)
+                    .clipped()
+                }
             }
         }
         .frame(maxWidth: .infinity)
-        .animation(.easeOut(duration: 0.2), value: shown.isEmpty)
+        .animation(.easeOut(duration: 0.22), value: captions.lines)
+        .animation(.easeOut(duration: 0.2), value: message)
+    }
+
+    private func box<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        content()
+            .font(.system(size: 34, weight: .semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 22)
+            .padding(.vertical, 10)
+            .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 12))
+            .padding(.bottom, 70)
+            .transition(.opacity)
     }
 
     private var message: String? {
