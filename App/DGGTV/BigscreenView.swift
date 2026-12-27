@@ -499,6 +499,16 @@ struct BigscreenView: View {
                     .zIndex(1.5)
             }
 
+            if watching, vm.captionsOn {
+                CaptionView(captions: vm.captions)
+                    .padding(vm.chatSide == .right ? .trailing : .leading,
+                             pinned ? sideChat : 0)
+                    .padding(.bottom, chatBelow ?? 0)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                    .zIndex(1.6)
+            }
+
             // Over the video, so it can fade in before the video goes.
             if let image = vm.backdrop {
                 Color.clear

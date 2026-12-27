@@ -15,7 +15,7 @@ struct SettingsView: View {
 
     private enum Field: Hashable {
         case account, glorp, people, mentions, showChat, darkenChat, chatSide, chatMode, oled, theme, chatWidth, fontSize
-        case preview, barDelay, latency, minimizeLatency, cropBars, followHosts, about
+        case preview, barDelay, latency, minimizeLatency, cropBars, captions, followHosts, about
         case done
     }
 
@@ -196,6 +196,7 @@ struct SettingsView: View {
         case .latency:     return "Latency counter"
         case .minimizeLatency:    return "Minimize latency"
         case .cropBars:           return "Crop black bars"
+        case .captions:           return "Captions"
         case .followHosts: return "Follow hosts"
         case .about:       return "About DGGTV"
         case .done, nil:   return "Done"
@@ -231,6 +232,9 @@ struct SettingsView: View {
         case .latency:         return "Seconds behind live, top right. Auto-hide follows the embed bar."
         case .minimizeLatency: return "Kick only. Off runs about 15 seconds behind."
         case .cropBars:        return "With chat pinned, zooms in when a stream has black bars built in, like a 4:3 show sent as widescreen. Chat widens or narrows a little when that lets the picture fit exactly, and moves underneath a wide film."
+        case .captions:
+            return "Live English captions under the picture, made on this Apple TV from the stream's sound. "
+                 + "The first time, Apple downloads its speech model. Not for AV1 streams."
         case .followHosts:
             return "Switches when the mods host something or Destiny goes live. "
                  + "Ask offers it first."
@@ -318,6 +322,8 @@ struct SettingsView: View {
                     .focused($focus, equals: .minimizeLatency)
                 SwitchRow(label: "Crop black bars", isOn: $vm.cropsBars)
                     .focused($focus, equals: .cropBars)
+                SwitchRow(label: "Captions", isOn: $vm.captionsOn)
+                    .focused($focus, equals: .captions)
                 ValueRow(label: "Follow hosts", value: vm.hostFollowing.label) {
                     vm.hostFollowing = vm.hostFollowing.next
                 }

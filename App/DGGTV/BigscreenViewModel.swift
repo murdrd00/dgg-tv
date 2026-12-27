@@ -354,7 +354,21 @@ final class BigscreenViewModel {
     }
 
     /// Set by the view: true while a stream is open rather than the list.
-    var isWatching = false
+    var isWatching = false {
+        didSet { if isWatching != oldValue { updateCaptions() } }
+    }
+
+    /// Captions on the stream being watched; see `Captions`.
+    var captionsOn: Bool = Saved.value("captionsOn", false) {
+        didSet { Saved.store(captionsOn, "captionsOn"); updateCaptions() }
+    }
+    @ObservationIgnored let captions = Captions()
+
+    /// Only the stream being watched, and only from AVPlayer: an AV1 stream
+    /// already takes all the processor this TV has.
+    func updateCaptions() {
+        captions.follow(captionsOn && isWatching ? player.currentItem : nil)
+    }
     /// Dims lines from people watching something else, as destiny.gg can.
     /// Saved under its old key: 2 meant this, and anything else is off.
     /// Glorp's settings sync; see `GlorpSync`.
@@ -1852,6 +1866,7 @@ final class BigscreenViewModel {
         streamURL = nil
         shown = nil
         settleLayers()
+        updateCaptions()
     }
 
     private func settleLayers() {
@@ -2189,6 +2204,7 @@ final class BigscreenViewModel {
         player.isMuted = wantsMuted
         player.currentItem?.preferredPeakBitRate = peak(wantsQuality, rewritten: liveLoaders[active] != nil)
         updatePlaying()
+        updateCaptions()
         Task {
             try? await Task.sleep(for: .seconds(0.45))
             // A newer load already owns that player, and has cleared it.
